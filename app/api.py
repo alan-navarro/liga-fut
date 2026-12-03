@@ -1,0 +1,252 @@
+import datetime as dt
+import hmac
+import os
+import secrets
+
+import jwt
+from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from . import stats
+from . import ops
+from .models import Card, Goal, Match, Participant, Player, SessionLocal, Team, url as DB_URL
+
+SECRET = os.getenv("JWT_SECRET", "dev-secret-change-me")
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin")
+if not DB_URL.startswith("sqlite") and (SECRET == "dev-secret-change-me" or ADMIN_PASSWORD in ("admin", "cambia-esto")):
+    raise RuntimeError("Con base de datos real define ADMIN_PASSWORD y JWT_SECRET propios")
+STATUSES = {"scheduled", "live", "finished", "postponed"}
+
+
+def db():
+    with SessionLocal() as s:
+        yield s
+
+
+def require_admin(authorization: str = Header("")):
+    try:
+        p = jwt.decode(authorization.removeprefix("Bearer "), SECRET, algorithms=["HS256"])
+    except jwt.PyJWTError:
+        raise HTTPException(401, "No autorizado")
+    if p.get("role") != "admin":
+        raise HTTPException(403, "Sin permiso")
+
+
+public = APIRouter(prefix="/api")
+adm = APIRouter(prefix="/api/admin", dependencies=[Depends(require_admin)])
+
+
+def or_404(obj):
+    if not obj:
+        raise HTTPException(404, "No encontrado")
+    return obj
+
+
+def mdict(m, sc, admin=False):
+    d = dict(id=m.id, round=m.round, date=m.date.isoformat(), time=m.time.strftime("%H:%M"), venue=m.venue,
+             home_id=m.home_id, away_id=m.away_id, status=m.status)
+    if m.status == "finished" or admin:
+        d["score"] = sc[m.id]
+    if admin:
+        d["pin"] = m.pin
+    return d
+
+
+# ---------- público (solo lectura) ----------
+@public.get("/matches")
+def matches(s: Session = Depends(db)):
+    sid = stats.current_season(s); sc = stats.scores(s, sid)
+    ms = s.query(Match).filter_by(season_id=sid).order_by(Match.round, Match.date, Match.time)
+    return [mdict(m, sc) for m in ms]
+
+
+@public.get("/standings")
+def standings(s: Session = Depends(db)):
+    return stats.standings(s, stats.current_season(s))
+
+
+@public.get("/scorers")
+def scorers(s: Session = Depends(db)):
+    return stats.scorers(s, stats.current_season(s))
+
+
+@public.get("/teams/{tid}")
+def team(tid: int, s: Session = Depends(db)):
+    t = or_404(s.get(Team, tid))
+    row = next(r for r in stats.standings(s, t.season_id) if r["id"] == tid)
+    return dict(summary=row, players=stats.team_players(s, tid))
+
+
+@public.post("/admin/login")
+def login(body: dict):
+    if not hmac.compare_digest(str(body.get("password", "")), ADMIN_PASSWORD):
+        raise HTTPException(401, "Contraseña incorrecta")
+    exp = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=7)
+    return {"token": jwt.encode({"role": "admin", "exp": exp}, SECRET, algorithm="HS256")}
+
+
+# ---------- admin ----------
+class MatchIn(BaseModel):
+    round: int
+    date: dt.date
+    time: dt.time
+    venue: str
+    home_id: int
+    away_id: int
+    status: str | None = None
+
+
+def validate(s, b, sid, mid=None):
+    if b.home_id == b.away_id:
+        raise HTTPException(422, "Local y visitante deben ser distintos")
+    for t in (b.home_id, b.away_id):
+        x = s.get(Team, t)
+        if not x or x.season_id != sid:
+            raise HTTPException(422, "Equipo inválido")
+    mins = lambda t: t.hour * 60 + t.minute
+    for x in s.query(Match).filter(Match.season_id == sid, Match.date == b.date):
+        if x.id != mid and {x.home_id, x.away_id} & {b.home_id, b.away_id} and abs(mins(x.time) - mins(b.time)) < 60:
+            raise HTTPException(409, f"Choque de horario con el partido #{x.id} ({x.time:%H:%M})")
+    if b.status and b.status not in STATUSES:
+        raise HTTPException(422, "Estado inválido")
+
+
+@adm.get("/teams")
+def teams(s: Session = Depends(db)):
+    sid = stats.current_season(s)
+    return [dict(id=t.id, name=t.name, players=[dict(id=p.id, name=p.name) for p in t.players if not p.guest])
+            for t in s.query(Team).filter_by(season_id=sid).order_by(Team.name)]
+
+
+@adm.post("/teams")
+def add_team(b: dict, s: Session = Depends(db)):
+    t = Team(season_id=stats.current_season(s), name=str(b.get("name", "")).strip() or "Equipo")
+    s.add(t); s.commit()
+    return {"id": t.id}
+
+
+@adm.post("/players")
+def add_player(b: dict, s: Session = Depends(db)):
+    or_404(s.get(Team, b.get("team_id")))
+    p = Player(team_id=b["team_id"], name=str(b.get("name", "")).strip() or "Jugador")
+    s.add(p); s.commit()
+    return {"id": p.id}
+
+
+@adm.delete("/players/{pid}")
+def del_player(pid: int, s: Session = Depends(db)):
+    p = or_404(s.get(Player, pid))
+    if any(s.query(M).filter_by(player_id=pid).first() for M in (Participant, Goal, Card)):
+        raise HTTPException(409, "El jugador tiene partidos o eventos registrados")
+    s.delete(p); s.commit()
+    return {"ok": True}
+
+
+@adm.get("/matches")
+def admin_matches(s: Session = Depends(db)):
+    sid = stats.current_season(s); sc = stats.scores(s, sid)
+    ms = s.query(Match).filter_by(season_id=sid).order_by(Match.round, Match.date, Match.time)
+    return [mdict(m, sc, True) for m in ms]
+
+
+@adm.get("/matches/{mid}")
+def match_detail(mid: int, s: Session = Depends(db)):
+    m = or_404(s.get(Match, mid)); sc = stats.scores(s, m.season_id)
+    pl = {p.id: p for p in s.query(Player)}; tn = {t.id: t.name for t in s.query(Team)}
+    who = lambda pid: dict(player=pl[pid].name, team=tn[pl[pid].team_id])
+    return {**mdict(m, sc, True),
+            "participants": [{**who(x.player_id), "player_id": x.player_id, "guest": pl[x.player_id].guest} for x in m.participants],
+            "goals": [{**who(g.player_id), "id": g.id, "own": g.own, "minute": g.minute} for g in m.goals],
+            "cards": [{**who(c.player_id), "id": c.id, "type": c.type, "minute": c.minute} for c in m.cards]}
+
+
+def free_pin(s, exclude=None):
+    """PIN de 4 dígitos que no use ningún otro partido."""
+    taken = {p for (p,) in s.query(Match.pin).filter(Match.pin.isnot(None), Match.id != (exclude or 0))}
+    free = [f"{i:04d}" for i in range(10000) if f"{i:04d}" not in taken]
+    if not free:
+        raise HTTPException(409, "No quedan PINs libres")
+    return secrets.choice(free)
+
+
+@adm.post("/matches")
+def add_match(b: MatchIn, s: Session = Depends(db)):
+    sid = stats.current_season(s); validate(s, b, sid)
+    m = Match(season_id=sid, **b.model_dump(exclude={"status"}))
+    s.add(m); s.flush()
+    m.pin = free_pin(s, m.id); s.commit()
+    return {"id": m.id, "pin": m.pin}
+
+
+@adm.patch("/matches/{mid}")
+def edit_match(mid: int, b: MatchIn, s: Session = Depends(db)):
+    m = or_404(s.get(Match, mid)); validate(s, b, m.season_id, mid)
+    if (m.participants or m.goals or m.cards) and (b.home_id, b.away_id) != (m.home_id, m.away_id):
+        raise HTTPException(409, "No se pueden cambiar los rivales: hay participantes o eventos registrados")
+    for k, v in b.model_dump(exclude={"status"}).items():
+        setattr(m, k, v)
+    if b.status:
+        m.status = b.status
+    if m.status == "finished":
+        m.pin = None
+    elif not m.pin:
+        m.pin = free_pin(s, mid)  # reabierto o sin PIN: asigna uno automáticamente
+    s.commit()
+    return {"ok": True}
+
+
+@adm.delete("/matches/{mid}")
+def del_match(mid: int, s: Session = Depends(db)):
+    s.delete(or_404(s.get(Match, mid))); s.commit()
+    return {"ok": True}
+
+
+@adm.delete("/goals/{gid}")
+def del_goal(gid: int, s: Session = Depends(db)):
+    s.delete(or_404(s.get(Goal, gid))); s.commit()
+    return {"ok": True}
+
+
+@adm.delete("/cards/{cid}")
+def del_card(cid: int, s: Session = Depends(db)):
+    s.delete(or_404(s.get(Card, cid))); s.commit()
+    return {"ok": True}
+
+
+@adm.delete("/matches/{mid}/participants/{pid}")
+def del_participant(mid: int, pid: int, s: Session = Depends(db)):
+    ops.remove_participant(s, or_404(s.get(Match, mid)), pid)
+    return {"ok": True}
+
+
+@adm.post("/matches/{mid}/pin")
+def new_pin(mid: int, s: Session = Depends(db)):
+    m = or_404(s.get(Match, mid)); m.pin = free_pin(s, mid); s.commit()
+    return {"pin": m.pin}
+
+
+@adm.post("/demo")
+def demo(s: Session = Depends(db)):
+    if s.query(Team).count():
+        raise HTTPException(409, "Ya hay equipos")
+    sid = stats.current_season(s)
+    FN = ["Juan", "Carlos", "Luis", "Miguel", "Diego", "Andrés", "Pedro", "Raúl"]
+    LN = ["Pérez", "López", "Soto", "Ruiz", "Mora", "Vega", "Cruz", "Ríos", "Nava", "Lara"]
+    ids = []
+    for n in ["Águilas FC", "Tigres", "Halcones", "Lobos", "Toros", "Cóndores"]:
+        t = Team(season_id=sid, name=n); s.add(t); s.flush(); ids.append(t.id)
+        for k in range(7):
+            s.add(Player(team_id=t.id, name=f"{FN[(t.id * 3 + k) % 8]} {LN[(t.id * 7 + k * 3) % 10]}"))
+    for r in range(5):
+        for i in range(3):
+            a, b = ids[i], ids[5 - i]
+            h, w = (b, a) if r % 2 else (a, b)
+            s.add(Match(season_id=sid, round=r + 1, date=dt.date(2026, 11, 14) + dt.timedelta(days=7 * r),
+                        time=dt.time(16 + 2 * i), venue=f"Cancha {i + 1}", home_id=h, away_id=w))
+        ids.insert(1, ids.pop())
+    s.flush()
+    for m in s.query(Match):
+        m.pin = free_pin(s, m.id); s.flush()
+    s.commit()
+    return {"ok": True}

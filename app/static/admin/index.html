@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Liga · Admin</title>
+<link rel="manifest" href="manifest.json"><meta name="theme-color" content="#1d5c3a"><link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#f1f4f2;--sf:#fff;--tx:#16211b;--mu:#5b6a61;--ln:#d6dfd9;--ac:#1d5c3a;--on:#fff;--err:#b3261e;color-scheme:light;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+@media (prefers-color-scheme:dark){:root{--bg:#101814;--sf:#18231d;--tx:#e6eee9;--mu:#93a69b;--ln:#2a3a31;--ac:#6fcf97;--on:#0e1a13;--err:#ff8a80;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,sans-serif}
+.wrap{max-width:820px;margin:0 auto;padding:0 16px}
+header{background:var(--sf);border-bottom:1px solid var(--ln);position:sticky;top:0;z-index:5}
+h1{margin:0;padding:12px 0 2px;font-size:22px}h2{font-size:24px;margin:8px 0}h3{margin:16px 0 6px}
+nav{display:flex;gap:4px;overflow-x:auto}nav button{padding:10px 12px;border:0;border-bottom:3px solid transparent;background:none;color:var(--mu);font:600 16px system-ui;cursor:pointer}
+nav button.on{color:var(--ac);border-color:var(--ac)}
+main{padding:16px 16px 60px}.mu{color:var(--mu);font-size:14px}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}.row h2{flex:1}
+.in{flex:1 1 130px;min-height:44px;padding:8px;border:1px solid var(--ln);border-radius:8px;background:var(--sf);color:var(--tx);font:inherit;width:100%}
+.btn{min-height:44px;padding:0 16px;border:1px solid var(--ac);border-radius:8px;background:var(--ac);color:var(--on);font:600 16px system-ui;cursor:pointer}.btn.ghost{background:none;color:var(--ac)}
+.chips{display:flex;gap:8px;overflow-x:auto;margin-bottom:8px}.chip{flex:none;min-width:48px;min-height:44px;border:1px solid var(--ln);border-radius:22px;background:var(--sf);color:var(--tx);font:600 16px system-ui}.chip.on{background:var(--ac);color:var(--on);border-color:var(--ac)}
+.m{padding:12px 0;border-bottom:1px solid var(--ln);cursor:pointer}.meta{display:flex;flex-wrap:wrap;gap:2px 12px;color:var(--mu);font-size:14px}
+.vs{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;font-weight:600}.vs .r{text-align:right}.sc{background:var(--ac);color:var(--on);border-radius:6px;padding:0 10px;min-width:56px;text-align:center}
+.panel{background:var(--sf);border:1px solid var(--ln);border-radius:8px;padding:12px;margin-top:14px}
+.tw{overflow-x:auto;background:var(--sf);border:1px solid var(--ln);border-radius:8px}table{border-collapse:collapse;width:100%}th,td{padding:9px 8px;text-align:left;border-bottom:1px solid var(--ln);white-space:nowrap}.n{text-align:right}
+#toast{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));background:var(--tx);color:var(--bg);padding:12px;border-radius:8px;display:none;z-index:9}
+</style></head><body>
+<div id="app"></div><div id="toast" role="status" aria-live="polite"></div>
+<script>
+const $=s=>document.querySelector(s),ST={scheduled:'Programado',live:'En juego',finished:'Finalizado',postponed:'Aplazado'};
+let tok=localStorage.getItem('tok'),tab='m',round=null,TEAMS=[],MS=[];
+const fd=d=>d.split('-').reverse().join('/');
+function say(t,bad){const e=$('#toast');e.textContent=t;e.style.display='block';e.style.background=bad?'var(--err)':'';setTimeout(()=>e.style.display='none',4500)}
+async function api(p,method='GET',body){const r=await fetch('/api'+p,{method,headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:body&&JSON.stringify(body)});
+ if(r.status===401&&p!=='/admin/login'){tok=null;localStorage.removeItem('tok');render();throw new Error('Sesión vencida')}
+ const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(typeof j.detail==='string'?j.detail:'Error '+r.status);return j}
+const run=f=>async(...a)=>{try{await f(...a)}catch(e){say(e.message,1)}};
+function render(){
+ if(!tok){$('#app').innerHTML=`<main class="wrap"><h2>Liga · Admin</h2><div class="panel"><input class="in" id="pw" type="password" placeholder="Contraseña" autocomplete="current-password"><div class="row"><button class="btn" id="go">Entrar</button></div></div></main>`;
+  $('#go').onclick=run(async()=>{const j=await api('/admin/login','POST',{password:$('#pw').value});tok=j.token;localStorage.setItem('tok',tok);render()});return}
+ $('#app').innerHTML=`<header><div class="wrap"><h1>⚽ Liga · Admin</h1><nav>${[['m','Calendario'],['t','Equipos'],['s','Posiciones'],['x','Salir']].map(([k,l])=>`<button class="${k===tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('')}</nav></div></header><main class="wrap" id="c"></main>`;
+ ({m:tM,t:tT,s:tS,x:()=>{tok=null;localStorage.removeItem('tok');render()}}[tab])()}
+const go=k=>{tab=k;render()};
+const tn=id=>(TEAMS.find(t=>t.id===id)||{}).name;
+const tM=run(async()=>{[TEAMS,MS]=await Promise.all([api('/admin/teams'),api('/admin/matches')]);
+ const rounds=[...new Set(MS.map(m=>m.round))];if(round==null)round=rounds[0]||1;
+ $('#c').innerHTML=`<div class="row"><h2>Calendario</h2><button class="btn" onclick="ed(0)">Nuevo partido</button></div>
+ ${TEAMS.length?'':'<p class="mu">Primero crea equipos en la pestaña Equipos.</p>'}
+ <div class="chips">${rounds.map(r=>`<button class="chip ${r==round?'on':''}" onclick="round=${r};tM()">J${r}</button>`).join('')}</div>
+ ${MS.filter(m=>m.round==round).map(m=>`<div class="m" onclick="ed(${m.id})"><div class="meta"><b>${fd(m.date)}</b><span>${m.time}</span><span>${m.venue}</span><span>${ST[m.status]}</span>${m.pin?`<span>PIN ${m.pin}</span>`:''}</div><div class="vs"><span class="r">${tn(m.home_id)}</span><span class="sc">${m.status==='finished'?m.score.join(' - '):'vs'}</span><span>${tn(m.away_id)}</span></div></div>`).join('')||'<p class="mu">Sin partidos en esta jornada.</p>'}<div id="ed"></div>`});
+const ed=run(async id=>{const m=id?await api('/admin/matches/'+id):{round,date:'',time:'18:00',venue:'Cancha 1',home_id:(TEAMS[0]||{}).id,away_id:(TEAMS[1]||{}).id,status:'scheduled',participants:[],goals:[],cards:[]};
+ const o=v=>TEAMS.map(t=>`<option value="${t.id}" ${t.id===v?'selected':''}>${t.name}</option>`).join(''),lock=id&&(m.participants.length||m.goals.length||m.cards.length);
+ const L=a=>a.length?a.map(x=>`<li>${x}</li>`).join(''):'<li class="mu">Ninguno</li>';
+ $('#ed').innerHTML=`<div class="panel"><h3 style="margin-top:0">${id?'Partido #'+id:'Nuevo partido'}</h3>
+ <div class="row"><input class="in" id="fr" type="number" min="1" value="${m.round}" aria-label="Jornada"><input class="in" id="fd" type="date" value="${m.date}" aria-label="Fecha"><input class="in" id="ft" type="time" value="${m.time}" aria-label="Hora"></div>
+ <input class="in" id="fv" value="${m.venue}" aria-label="Cancha">
+ <div class="row"><select class="in" id="fh" ${lock?'disabled':''} aria-label="Local">${o(m.home_id)}</select><select class="in" id="fa" ${lock?'disabled':''} aria-label="Visitante">${o(m.away_id)}</select></div>
+ ${lock?'<p class="mu">Rivales bloqueados: hay participantes o eventos.</p>':''}
+ ${id?`<select class="in" id="fs" aria-label="Estado">${Object.entries(ST).map(([k,v])=>`<option value="${k}" ${k===m.status?'selected':''}>${v}</option>`).join('')}</select>`:''}
+ <div class="row"><button class="btn" onclick="sv(${id})">Guardar</button>${id?`<button class="btn ghost" onclick="pin(${id})">Nuevo PIN</button><button class="btn ghost" onclick="del(${id})">Eliminar</button>`:''}</div>
+ ${id?`<h3>Resumen ${m.status==='finished'?m.score.join(' - '):''}</h3><b>Participantes (${m.participants.length})</b><ul>${L(m.participants.map(x=>`${x.player} (${x.team})${x.guest?' · invitado':''} <button class="btn ghost" style="min-height:32px;padding:0 8px" onclick="evDel('participants',${id},${x.player_id})" aria-label="Borrar">×</button>`))}</ul><b>Goles</b><ul>${L(m.goals.map(g=>`⚽ ${g.player} (${g.team})${g.own?', autogol':''}${g.minute?' '+g.minute+'′':''} <button class="btn ghost" style="min-height:32px;padding:0 8px" onclick="evDel('goals',${id},${g.id})" aria-label="Borrar">×</button>`))}</ul><b>Tarjetas</b><ul>${L(m.cards.map(c=>`${c.type==='yellow'?'🟨':'🟥'} ${c.player}${c.minute?' '+c.minute+'′':''} <button class="btn ghost" style="min-height:32px;padding:0 8px" onclick="evDel('cards',${id},${c.id})" aria-label="Borrar">×</button>`))}</ul>`:''}</div>`;
+ $('#ed').scrollIntoView({behavior:'smooth'})});
+const sv=run(async id=>{const b={round:+$('#fr').value,date:$('#fd').value,time:$('#ft').value,venue:$('#fv').value,home_id:+$('#fh').value,away_id:+$('#fa').value};
+ if(id)b.status=$('#fs').value;const j=await api('/admin/matches'+(id?'/'+id:''),id?'PATCH':'POST',b);round=b.round;say('Guardado'+(j&&j.pin&&!id?' · PIN del árbitro: '+j.pin:''));tM()});
+const evDel=run(async(k,mid,id)=>{if(!confirm('¿Borrar?'))return;await api(k==='participants'?`/admin/matches/${mid}/participants/${id}`:`/admin/${k}/${id}`,'DELETE');say('Borrado');ed(mid)});
+const pin=run(async id=>{const j=await api('/admin/matches/'+id+'/pin','POST');say('Nuevo PIN del árbitro: '+j.pin);tM()});
+const del=run(async id=>{if(!confirm('¿Eliminar este partido?'))return;await api('/admin/matches/'+id,'DELETE');tM()});
+const tT=run(async()=>{TEAMS=await api('/admin/teams');
+ $('#c').innerHTML=`<h2>Equipos</h2>${TEAMS.length?'':'<button class="btn" onclick="demo()">Cargar datos de ejemplo</button>'}
+ <div class="row"><input class="in" id="nt" placeholder="Nuevo equipo"><button class="btn" onclick="addT()">Agregar</button></div>
+ ${TEAMS.map(t=>`<div class="panel"><b>${t.name}</b> <span class="mu">${t.players.length} jugadores</span><ul>${t.players.map(p=>`<li>${p.name} <button class="btn ghost" style="min-height:32px;padding:0 8px" onclick="delP(${p.id})" aria-label="Quitar ${p.name}">×</button></li>`).join('')}</ul><div class="row"><input class="in" id="np${t.id}" placeholder="Nuevo jugador"><button class="btn ghost" onclick="addP(${t.id})">Agregar</button></div></div>`).join('')}`});
+const addT=run(async()=>{await api('/admin/teams','POST',{name:$('#nt').value});tT()});
+const addP=run(async t=>{await api('/admin/players','POST',{team_id:t,name:$('#np'+t).value});tT()});
+const delP=run(async p=>{await api('/admin/players/'+p,'DELETE');tT()});
+const demo=run(async()=>{await api('/admin/demo','POST');tT()});
+const tS=run(async()=>{const r=await api('/standings');
+ $('#c').innerHTML=`<h2>Posiciones</h2><div class="tw"><table><thead><tr><th>#</th><th>Equipo</th>${['PJ','PG','PE','PP','GF','GC','DG','Pts'].map(h=>`<th class="n">${h}</th>`).join('')}</tr></thead><tbody>${r.map(x=>`<tr><td>${x.pos}</td><td>${x.name}</td>${[x.pj,x.pg,x.pe,x.pp,x.gf,x.gc,x.dg,x.pts].map(v=>`<td class="n">${v}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="mu">Se calcula solo con partidos finalizados.</p>`});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+render();
+</script></body></html>
