@@ -12,7 +12,7 @@ from . import importer, ops, stats
 from .models import Card, Foul, Goal, Match, Participant, Player, SessionLocal, Team, url as DB_URL
 
 SECRET = os.getenv("JWT_SECRET", "dev-secret-change-me")
-ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin")
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin").strip()  # sin espacios/saltos de línea pegados por accidente
 if not DB_URL.startswith("sqlite") and (SECRET == "dev-secret-change-me" or ADMIN_PASSWORD in ("admin", "cambia-esto")):
     raise RuntimeError("Con base de datos real define ADMIN_PASSWORD y JWT_SECRET propios")
 STATUSES = {"scheduled", "live", "finished", "postponed"}
@@ -81,6 +81,12 @@ def import_template():  # no contiene datos: solo encabezados
                     headers={"Content-Disposition": 'attachment; filename="plantilla-jugadores.xlsx"'})
 
 
+@public.get("/plantilla-calendario.xlsx", include_in_schema=False)
+def calendar_template():
+    return Response(importer.calendar_template_bytes(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="plantilla-calendario.xlsx"'})
+
+
 @public.get("/teams/{tid}")
 def team(tid: int, s: Session = Depends(db)):
     t = or_404(s.get(Team, tid))
@@ -90,7 +96,7 @@ def team(tid: int, s: Session = Depends(db)):
 
 @public.post("/admin/login")
 def login(body: dict):
-    if not hmac.compare_digest(str(body.get("password", "")), ADMIN_PASSWORD):
+    if not hmac.compare_digest(str(body.get("password", "")).strip().encode("utf-8"), ADMIN_PASSWORD.encode("utf-8")):
         raise HTTPException(401, "Contraseña incorrecta")
     exp = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=7)
     return {"token": jwt.encode({"role": "admin", "exp": exp}, SECRET, algorithm="HS256")}
@@ -248,6 +254,23 @@ def import_xlsx(file: UploadFile = File(...), confirm: bool = False, s: Session 
         if not teams:
             raise HTTPException(422, "El archivo no tiene filas con equipo y jugador")
         importer.apply(s, sid, teams)
+        out["applied"] = True
+    return out
+
+
+@adm.post("/import-calendar")
+def import_calendar(file: UploadFile = File(...), confirm: bool = False, s: Session = Depends(db)):
+    """Sin confirm: vista previa. Con confirm=true: agrega los partidos nuevos con su PIN."""
+    rows, perr = importer.parse_calendar(file.file.read(importer.MAX_BYTES + 1))
+    sid = stats.current_season(s)
+    new, existing, errs = importer.plan_calendar(s, sid, rows)
+    out = importer.calendar_summary(new, existing, perr, errs)
+    if confirm:
+        if out["errors_total"]:
+            raise HTTPException(422, "Corrige los errores del archivo antes de importar")
+        if not new:
+            raise HTTPException(422, "No hay partidos nuevos para importar")
+        importer.apply_calendar(s, sid, new, free_pin)
         out["applied"] = True
     return out
 
