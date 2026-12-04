@@ -1,7 +1,6 @@
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .api import adm, public
@@ -22,6 +21,4 @@ def healthz():  # chequeo de salud de Render: no toca la base de datos (así no 
     return {"ok": True}
 
 
-@app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
-def root():
-    return RedirectResponse("/admin/")
+app.mount("/", StaticFiles(directory=Path(__file__).parent / "static" / "web", html=True), name="web")  # sitio público (al final)
