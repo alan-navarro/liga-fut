@@ -56,6 +56,7 @@ class Match(Base):
     participants: Mapped[list["Participant"]] = relationship(cascade="all, delete-orphan")
     goals: Mapped[list["Goal"]] = relationship(cascade="all, delete-orphan")
     cards: Mapped[list["Card"]] = relationship(cascade="all, delete-orphan")
+    fouls: Mapped[list["Foul"]] = relationship(cascade="all, delete-orphan")
 
 
 class Participant(Base):  # 1 fila = 1 PJ
@@ -79,4 +80,12 @@ class Card(Base):
     match_id: Mapped[int] = mapped_column(ForeignKey("match.id"))
     player_id: Mapped[int] = mapped_column(ForeignKey("player.id"))
     type: Mapped[str] = mapped_column(String(6))  # yellow|red
+    minute: Mapped[int | None] = mapped_column(default=None)
+
+
+class Foul(Base):
+    __tablename__ = "foul"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    match_id: Mapped[int] = mapped_column(ForeignKey("match.id"))
+    player_id: Mapped[int] = mapped_column(ForeignKey("player.id"))
     minute: Mapped[int | None] = mapped_column(default=None)

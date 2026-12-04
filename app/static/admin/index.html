@@ -20,6 +20,8 @@ main{padding:16px 16px 60px}.mu{color:var(--mu);font-size:14px}.row{display:flex
 .vs{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;font-weight:600}.vs .r{text-align:right}.sc{background:var(--ac);color:var(--on);border-radius:6px;padding:0 10px;min-width:56px;text-align:center}
 .panel{background:var(--sf);border:1px solid var(--ln);border-radius:8px;padding:12px;margin-top:14px}
 .tw{overflow-x:auto;background:var(--sf);border:1px solid var(--ln);border-radius:8px}table{border-collapse:collapse;width:100%}th,td{padding:9px 8px;text-align:left;border-bottom:1px solid var(--ln);white-space:nowrap}.n{text-align:right}
+.live{border-color:var(--err);margin-bottom:14px}.live .m:last-child{border-bottom:0}.clk{font:700 15px ui-monospace,monospace;color:var(--err)}
+.pv{margin-top:10px}.pv li{margin:2px 0}.err{color:var(--err)}.ok{color:var(--ac)}
 #toast{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));background:var(--tx);color:var(--bg);padding:12px;border-radius:8px;display:none;z-index:9}
 </style></head><body>
 <div id="app"></div><div id="toast" role="status" aria-live="polite"></div>
@@ -27,6 +29,7 @@ main{padding:16px 16px 60px}.mu{color:var(--mu);font-size:14px}.row{display:flex
 const $=s=>document.querySelector(s),ST={scheduled:'Programado',live:'En juego',finished:'Finalizado',postponed:'Aplazado'};
 let tok=localStorage.getItem('tok'),tab='m',round=null,TEAMS=[],MS=[];
 const fd=d=>d.split('-').reverse().join('/');
+const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function say(t,bad){const e=$('#toast');e.textContent=t;e.style.display='block';e.style.background=bad?'var(--err)':'';setTimeout(()=>e.style.display='none',4500)}
 async function api(p,method='GET',body){const r=await fetch('/api'+p,{method,headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:body&&JSON.stringify(body)});
  if(r.status===401&&p!=='/admin/login'){tok=null;localStorage.removeItem('tok');render();throw new Error('Sesión vencida')}
@@ -35,27 +38,37 @@ const run=f=>async(...a)=>{try{await f(...a)}catch(e){say(e.message,1)}};
 function render(){
  if(!tok){$('#app').innerHTML=`<main class="wrap"><h2>Liga · Admin</h2><div class="panel"><input class="in" id="pw" type="password" placeholder="Contraseña" autocomplete="current-password"><div class="row"><button class="btn" id="go">Entrar</button></div></div></main>`;
   $('#go').onclick=run(async()=>{const j=await api('/admin/login','POST',{password:$('#pw').value});tok=j.token;localStorage.setItem('tok',tok);render()});return}
- $('#app').innerHTML=`<header><div class="wrap"><h1>⚽ Liga · Admin</h1><nav>${[['m','Calendario'],['t','Equipos'],['s','Posiciones'],['x','Salir']].map(([k,l])=>`<button class="${k===tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('')}</nav></div></header><main class="wrap" id="c"></main>`;
+ $('#app').innerHTML=`<header><div class="wrap"><h1>⚽ Liga · Admin</h1><nav>${[['m','Calendario'],['t','Equipos'],['s','Tablas'],['x','Salir']].map(([k,l])=>`<button class="${k===tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('')}</nav></div></header><main class="wrap" id="c"></main>`;
  ({m:tM,t:tT,s:tS,x:()=>{tok=null;localStorage.removeItem('tok');render()}}[tab])()}
 const go=k=>{tab=k;render()};
-const tn=id=>(TEAMS.find(t=>t.id===id)||{}).name;
+const tn=id=>esc((TEAMS.find(t=>t.id===id)||{}).name);
 const tM=run(async()=>{[TEAMS,MS]=await Promise.all([api('/admin/teams'),api('/admin/matches')]);
  const rounds=[...new Set(MS.map(m=>m.round))];if(round==null)round=rounds[0]||1;
  $('#c').innerHTML=`<div class="row"><h2>Calendario</h2><button class="btn" onclick="ed(0)">Nuevo partido</button></div>
  ${TEAMS.length?'':'<p class="mu">Primero crea equipos en la pestaña Equipos.</p>'}
+ <div id="live"></div>
  <div class="chips">${rounds.map(r=>`<button class="chip ${r==round?'on':''}" onclick="round=${r};tM()">J${r}</button>`).join('')}</div>
- ${MS.filter(m=>m.round==round).map(m=>`<div class="m" onclick="ed(${m.id})"><div class="meta"><b>${fd(m.date)}</b><span>${m.time}</span><span>${m.venue}</span><span>${ST[m.status]}</span>${m.pin?`<span>PIN ${m.pin}</span>`:''}</div><div class="vs"><span class="r">${tn(m.home_id)}</span><span class="sc">${m.status==='finished'?m.score.join(' - '):'vs'}</span><span>${tn(m.away_id)}</span></div></div>`).join('')||'<p class="mu">Sin partidos en esta jornada.</p>'}<div id="ed"></div>`});
-const ed=run(async id=>{const m=id?await api('/admin/matches/'+id):{round,date:'',time:'18:00',venue:'Cancha 1',home_id:(TEAMS[0]||{}).id,away_id:(TEAMS[1]||{}).id,status:'scheduled',participants:[],goals:[],cards:[]};
- const o=v=>TEAMS.map(t=>`<option value="${t.id}" ${t.id===v?'selected':''}>${t.name}</option>`).join(''),lock=id&&(m.participants.length||m.goals.length||m.cards.length);
+ ${MS.filter(m=>m.round==round).map(m=>`<div class="m" onclick="ed(${m.id})"><div class="meta"><b>${fd(m.date)}</b><span>${m.time}</span><span>${esc(m.venue)}</span><span>${ST[m.status]}</span>${m.pin?`<span>PIN ${m.pin}</span>`:''}</div><div class="vs"><span class="r">${tn(m.home_id)}</span><span class="sc">${m.status==='finished'||m.status==='live'?m.score.join(' - '):'vs'}</span><span>${tn(m.away_id)}</span></div></div>`).join('')||'<p class="mu">Sin partidos en esta jornada.</p>'}<div id="ed"></div>`;liveLoad()});
+/* Partidos en juego: marcador y reloj. Se consulta cada 5 s; el reloj corre local cada segundo. */
+let LIVE=[],LIVE_AT=0;
+const mmss=s=>{s=Math.floor(s);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+const lclk=m=>{const c=m.clock,e=c.elapsed+(c.running?(performance.now()-LIVE_AT)/1000:0);return (e>c.period?mmss(c.period)+' +'+mmss(e-c.period):mmss(e))+(c.running?'':' ⏸ pausa')};
+const liveHtml=()=>LIVE.length?`<div class="panel live"><b>🔴 En vivo</b>${LIVE.map((m,i)=>`<div class="m" onclick="ed(${m.id})"><div class="meta"><span>J${m.round}</span><span>${esc(m.venue)}</span><span class="clk" data-lc="${i}">${lclk(m)}</span></div><div class="vs"><span class="r">${esc(m.home)}</span><span class="sc">${m.score.join(' - ')}</span><span>${esc(m.away)}</span></div></div>`).join('')}</div>`:'';
+async function liveLoad(){const e=$('#live');if(!e||!tok||document.hidden)return;
+ try{LIVE=await api('/admin/live');LIVE_AT=performance.now();e.innerHTML=liveHtml()}catch(x){}}
+setInterval(liveLoad,5000);
+setInterval(()=>document.querySelectorAll('[data-lc]').forEach(e=>{const m=LIVE[+e.dataset.lc];if(m)e.textContent=lclk(m)}),1000);
+const ed=run(async id=>{const m=id?await api('/admin/matches/'+id):{round,date:'',time:'18:00',venue:'Cancha 1',home_id:(TEAMS[0]||{}).id,away_id:(TEAMS[1]||{}).id,status:'scheduled',participants:[],goals:[],cards:[],fouls:[]};
+ const o=v=>TEAMS.map(t=>`<option value="${t.id}" ${t.id===v?'selected':''}>${esc(t.name)}</option>`).join(''),lock=id&&(m.participants.length||m.goals.length||m.cards.length||m.fouls.length);
  const L=a=>a.length?a.map(x=>`<li>${x}</li>`).join(''):'<li class="mu">Ninguno</li>';
  $('#ed').innerHTML=`<div class="panel"><h3 style="margin-top:0">${id?'Partido #'+id:'Nuevo partido'}</h3>
  <div class="row"><input class="in" id="fr" type="number" min="1" value="${m.round}" aria-label="Jornada"><input class="in" id="fd" type="date" value="${m.date}" aria-label="Fecha"><input class="in" id="ft" type="time" value="${m.time}" aria-label="Hora"></div>
- <input class="in" id="fv" value="${m.venue}" aria-label="Cancha">
+ <input class="in" id="fv" value="${esc(m.venue)}" aria-label="Cancha">
  <div class="row"><select class="in" id="fh" ${lock?'disabled':''} aria-label="Local">${o(m.home_id)}</select><select class="in" id="fa" ${lock?'disabled':''} aria-label="Visitante">${o(m.away_id)}</select></div>
  ${lock?'<p class="mu">Rivales bloqueados: hay participantes o eventos.</p>':''}
  ${id?`<select class="in" id="fs" aria-label="Estado">${Object.entries(ST).map(([k,v])=>`<option value="${k}" ${k===m.status?'selected':''}>${v}</option>`).join('')}</select>`:''}
  <div class="row"><button class="btn" onclick="sv(${id})">Guardar</button>${id?`<button class="btn ghost" onclick="pin(${id})">Nuevo PIN</button><button class="btn ghost" onclick="del(${id})">Eliminar</button>`:''}</div>
- ${id?`<h3>Resumen ${m.status==='finished'?m.score.join(' - '):''}</h3><b>Participantes (${m.participants.length})</b><ul>${L(m.participants.map(x=>`${x.player} (${x.team})${x.guest?' · invitado':''} <button class="btn ghost" style="min-height:32px;padding:0 8px" onclick="evDel('participants',${id},${x.player_id})" aria-label="Borrar">×</button>`))}</ul><b>Goles</b><ul>${L(m.goals.map(g=>`⚽ ${g.player} (${g.team})${g.own?', autogol':''}${g.minute?' '+g.minute+'′':''} <button class="btn ghost" style="min-height:32px;padding:0 8px" onclick="evDel('goals',${id},${g.id})" aria-label="Borrar">×</button>`))}</ul><b>Tarjetas</b><ul>${L(m.cards.map(c=>`${c.type==='yellow'?'🟨':'🟥'} ${c.player}${c.minute?' '+c.minute+'′':''} <button class="btn ghost" style="min-height:32px;padding:0 8px" onclick="evDel('cards',${id},${c.id})" aria-label="Borrar">×</button>`))}</ul>`:''}</div>`;
+ ${id?`<h3>Resumen ${m.status==='finished'?m.score.join(' - '):''}</h3><b>Participantes (${m.participants.length})</b><ul>${L(m.participants.map(x=>`${esc(x.player)} (${esc(x.team)})${x.guest?' · invitado':''} <button class="btn ghost" style="min-height:32px;padding:0 8px" onclick="evDel('participants',${id},${x.player_id})" aria-label="Borrar">×</button>`))}</ul><b>Goles</b><ul>${L(m.goals.map(g=>`⚽ ${esc(g.player)} (${esc(g.team)})${g.own?', autogol':''}${g.minute?' '+g.minute+'′':''} <button class="btn ghost" style="min-height:32px;padding:0 8px" onclick="evDel('goals',${id},${g.id})" aria-label="Borrar">×</button>`))}</ul><b>Tarjetas</b><ul>${L(m.cards.map(c=>`${c.type==='yellow'?'🟨':'🟥'} ${esc(c.player)}${c.minute?' '+c.minute+'′':''} <button class="btn ghost" style="min-height:32px;padding:0 8px" onclick="evDel('cards',${id},${c.id})" aria-label="Borrar">×</button>`))}</ul><b>Faltas</b><ul>${L(m.fouls.map(f=>`✋ ${esc(f.player)} (${esc(f.team)})${f.minute?' '+f.minute+'′':''} <button class="btn ghost" style="min-height:32px;padding:0 8px" onclick="evDel('fouls',${id},${f.id})" aria-label="Borrar">×</button>`))}</ul>`:''}</div>`;
  $('#ed').scrollIntoView({behavior:'smooth'})});
 const sv=run(async id=>{const b={round:+$('#fr').value,date:$('#fd').value,time:$('#ft').value,venue:$('#fv').value,home_id:+$('#fh').value,away_id:+$('#fa').value};
  if(id)b.status=$('#fs').value;const j=await api('/admin/matches'+(id?'/'+id:''),id?'PATCH':'POST',b);round=b.round;say('Guardado'+(j&&j.pin&&!id?' · PIN del árbitro: '+j.pin:''));tM()});
@@ -64,14 +77,35 @@ const pin=run(async id=>{const j=await api('/admin/matches/'+id+'/pin','POST');s
 const del=run(async id=>{if(!confirm('¿Eliminar este partido?'))return;await api('/admin/matches/'+id,'DELETE');tM()});
 const tT=run(async()=>{TEAMS=await api('/admin/teams');
  $('#c').innerHTML=`<h2>Equipos</h2>${TEAMS.length?'':'<button class="btn" onclick="demo()">Cargar datos de ejemplo</button>'}
+ <div class="panel"><b>Importar desde Excel</b><p class="mu">Una hoja con dos columnas: Equipo y Jugador. Solo agrega; nunca borra ni duplica.</p>
+ <div class="row"><a class="btn ghost" style="display:inline-flex;align-items:center;text-decoration:none" href="/api/plantilla-jugadores.xlsx" download>Descargar plantilla</a></div>
+ <div class="row"><input class="in" id="xf" type="file" accept=".xlsx" aria-label="Archivo Excel" onchange="IMP=null;$('#imp').innerHTML=''"><button class="btn" onclick="impGo(false)">Vista previa</button></div><div id="imp"></div></div>
  <div class="row"><input class="in" id="nt" placeholder="Nuevo equipo"><button class="btn" onclick="addT()">Agregar</button></div>
- ${TEAMS.map(t=>`<div class="panel"><b>${t.name}</b> <span class="mu">${t.players.length} jugadores</span><ul>${t.players.map(p=>`<li>${p.name} <button class="btn ghost" style="min-height:32px;padding:0 8px" onclick="delP(${p.id})" aria-label="Quitar ${p.name}">×</button></li>`).join('')}</ul><div class="row"><input class="in" id="np${t.id}" placeholder="Nuevo jugador"><button class="btn ghost" onclick="addP(${t.id})">Agregar</button></div></div>`).join('')}`});
+ ${TEAMS.map(t=>`<div class="panel"><b>${esc(t.name)}</b> <span class="mu">${t.players.length} jugadores</span><ul>${t.players.map(p=>`<li>${esc(p.name)} <button class="btn ghost" style="min-height:32px;padding:0 8px" onclick="delP(${p.id})" aria-label="Quitar ${esc(p.name)}">×</button></li>`).join('')}</ul><div class="row"><input class="in" id="np${t.id}" placeholder="Nuevo jugador"><button class="btn ghost" onclick="addP(${t.id})">Agregar</button></div></div>`).join('')}`});
+let IMP=null;
+const impGo=run(async confirm=>{const f=$('#xf').files[0];if(!f){say('Elige un archivo .xlsx',1);return}
+ const fm=new FormData();fm.append('file',f);
+ const r=await fetch('/api/admin/import?confirm='+(confirm?'true':'false'),{method:'POST',headers:{Authorization:'Bearer '+tok},body:fm});
+ const j=await r.json().catch(()=>({}));
+ if(r.status===401){tok=null;localStorage.removeItem('tok');render();return}
+ if(!r.ok)throw new Error(typeof j.detail==='string'?j.detail:'Error '+r.status);
+ if(j.applied){say(`Importado: ${j.teams_new} equipos nuevos, ${j.players_new} jugadores nuevos`);tT();return}
+ const bad=j.errors_total>0,none=!j.teams.length;
+ $('#imp').innerHTML=`<div class="pv"><b>Se crearán ${j.teams_new} equipos y ${j.players_new} jugadores.</b><div class="mu">Ya existen: ${j.teams_existing} equipos y ${j.players_existing} jugadores${j.duplicates?'; '+j.duplicates+' repetidos dentro del archivo (se ignoran)':''}.</div>
+ <ul>${j.teams.map(x=>`<li>${esc(x.name)} ${x.is_new?'<b class="ok">(nuevo)</b>':''} · +${x.new} jugadores${x.existing?', '+x.existing+' ya existían':''}</li>`).join('')}</ul>
+ ${bad?`<div class="err"><b>Corrige el archivo (${j.errors_total} errores):</b><ul>${j.errors.map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div>`:''}
+ ${none&&!bad?'<p class="err">El archivo no tiene filas con equipo y jugador.</p>':''}
+ <div class="row"><button class="btn" ${bad||none||(!j.teams_new&&!j.players_new)?'disabled':''} onclick="impGo(true)">Confirmar importación</button></div></div>`});
 const addT=run(async()=>{await api('/admin/teams','POST',{name:$('#nt').value});tT()});
 const addP=run(async t=>{await api('/admin/players','POST',{team_id:t,name:$('#np'+t).value});tT()});
 const delP=run(async p=>{await api('/admin/players/'+p,'DELETE');tT()});
 const demo=run(async()=>{await api('/admin/demo','POST');tT()});
-const tS=run(async()=>{const r=await api('/standings');
- $('#c').innerHTML=`<h2>Posiciones</h2><div class="tw"><table><thead><tr><th>#</th><th>Equipo</th>${['PJ','PG','PE','PP','GF','GC','DG','Pts'].map(h=>`<th class="n">${h}</th>`).join('')}</tr></thead><tbody>${r.map(x=>`<tr><td>${x.pos}</td><td>${x.name}</td>${[x.pj,x.pg,x.pe,x.pp,x.gf,x.gc,x.dg,x.pts].map(v=>`<td class="n">${v}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="mu">Se calcula solo con partidos finalizados.</p>`});
+const tS=run(async()=>{const[r,g,f]=await Promise.all([api('/standings'),api('/scorers'),api('/fouls')]);
+ const tbl=(head,rows,k=2)=>`<div class="tw"><table><thead><tr>${head.map((h,i)=>`<th class="${i>=k?'n':''}">${h}</th>`).join('')}</tr></thead><tbody>${rows||`<tr><td colspan="${head.length}" class="mu">Sin datos todavía</td></tr>`}</tbody></table></div>`;
+ $('#c').innerHTML=`<h2>Posiciones</h2>${tbl(['#','Equipo','PJ','PG','PE','PP','GF','GC','DG','Pts'],r.map(x=>`<tr><td>${x.pos}</td><td>${esc(x.name)}</td>${[x.pj,x.pg,x.pe,x.pp,x.gf,x.gc,x.dg,x.pts].map(v=>`<td class="n">${v}</td>`).join('')}</tr>`).join(''))}
+ <h2>Goleo</h2>${tbl(['#','Jugador','Equipo','Goles'],g.map(x=>`<tr><td>${x.pos}</td><td>${esc(x.player)}</td><td>${esc(x.team)}</td><td class="n">${x.goals}</td></tr>`).join(''),3)}
+ <h2>Faltas</h2>${tbl(['#','Jugador','Equipo','Faltas'],f.map(x=>`<tr><td>${x.pos}</td><td>${esc(x.player)}</td><td>${esc(x.team)}</td><td class="n">${x.fouls}</td></tr>`).join(''),3)}
+ <p class="mu">Se calcula solo con partidos finalizados. Autogoles e invitados no cuentan en goleo ni en faltas.</p>`});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 render();
 </script></body></html>

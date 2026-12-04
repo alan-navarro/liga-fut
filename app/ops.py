@@ -1,15 +1,40 @@
 """Operaciones sobre la hoja de participantes, compartidas por árbitro y admin."""
+import datetime as dt
+
 from fastapi import HTTPException
 
-from .models import Card, Goal, Participant, Player
+from .models import Card, Foul, Goal, Participant, Player
+
+PERIOD = 20 * 60  # un solo tiempo de 20 min; después cuenta tiempo extra
+
+
+def now():
+    return dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+
+
+def elapsed(m):
+    e = m.clock_acc
+    if m.clock_started_at:
+        e += (now() - m.clock_started_at).total_seconds()
+    return e
+
+
+def stop(m):
+    if m.clock_started_at:
+        m.clock_acc = elapsed(m)
+        m.clock_started_at = None
+
+
+def clock_dict(m):
+    return dict(elapsed=elapsed(m), running=m.clock_started_at is not None, period=PERIOD)
 
 
 def remove_participant(s, m, pid):
     x = s.get(Participant, (m.id, pid))
     if not x:
         raise HTTPException(404, "No está en la hoja de participantes")
-    if s.query(Goal).filter_by(match_id=m.id, player_id=pid).first() or s.query(Card).filter_by(match_id=m.id, player_id=pid).first():
-        raise HTTPException(409, "Tiene goles o tarjetas en este partido; bórralos primero")
+    if any(s.query(M).filter_by(match_id=m.id, player_id=pid).first() for M in (Goal, Card, Foul)):
+        raise HTTPException(409, "Tiene goles, tarjetas o faltas en este partido; bórralos primero")
     p = s.get(Player, pid)
     s.delete(x); s.flush()
     if p and p.guest:

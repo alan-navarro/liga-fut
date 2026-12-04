@@ -4,13 +4,12 @@ import os
 import secrets
 
 import jwt
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Response, UploadFile
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from . import stats
-from . import ops
-from .models import Card, Goal, Match, Participant, Player, SessionLocal, Team, url as DB_URL
+from . import importer, ops, stats
+from .models import Card, Foul, Goal, Match, Participant, Player, SessionLocal, Team, url as DB_URL
 
 SECRET = os.getenv("JWT_SECRET", "dev-secret-change-me")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin")
@@ -69,6 +68,17 @@ def standings(s: Session = Depends(db)):
 @public.get("/scorers")
 def scorers(s: Session = Depends(db)):
     return stats.scorers(s, stats.current_season(s))
+
+
+@public.get("/fouls")
+def fouls(s: Session = Depends(db)):
+    return stats.fouls(s, stats.current_season(s))
+
+
+@public.get("/plantilla-jugadores.xlsx", include_in_schema=False)
+def import_template():  # no contiene datos: solo encabezados
+    return Response(importer.template_bytes(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="plantilla-jugadores.xlsx"'})
 
 
 @public.get("/teams/{tid}")
@@ -137,7 +147,7 @@ def add_player(b: dict, s: Session = Depends(db)):
 @adm.delete("/players/{pid}")
 def del_player(pid: int, s: Session = Depends(db)):
     p = or_404(s.get(Player, pid))
-    if any(s.query(M).filter_by(player_id=pid).first() for M in (Participant, Goal, Card)):
+    if any(s.query(M).filter_by(player_id=pid).first() for M in (Participant, Goal, Card, Foul)):
         raise HTTPException(409, "El jugador tiene partidos o eventos registrados")
     s.delete(p); s.commit()
     return {"ok": True}
@@ -158,7 +168,8 @@ def match_detail(mid: int, s: Session = Depends(db)):
     return {**mdict(m, sc, True),
             "participants": [{**who(x.player_id), "player_id": x.player_id, "guest": pl[x.player_id].guest} for x in m.participants],
             "goals": [{**who(g.player_id), "id": g.id, "own": g.own, "minute": g.minute} for g in m.goals],
-            "cards": [{**who(c.player_id), "id": c.id, "type": c.type, "minute": c.minute} for c in m.cards]}
+            "cards": [{**who(c.player_id), "id": c.id, "type": c.type, "minute": c.minute} for c in m.cards],
+            "fouls": [{**who(f.player_id), "id": f.id, "minute": f.minute} for f in m.fouls]}
 
 
 def free_pin(s, exclude=None):
@@ -206,6 +217,39 @@ def del_match(mid: int, s: Session = Depends(db)):
 def del_goal(gid: int, s: Session = Depends(db)):
     s.delete(or_404(s.get(Goal, gid))); s.commit()
     return {"ok": True}
+
+
+@adm.delete("/fouls/{fid}")
+def del_foul(fid: int, s: Session = Depends(db)):
+    s.delete(or_404(s.get(Foul, fid))); s.commit()
+    return {"ok": True}
+
+
+@adm.get("/live")
+def live(s: Session = Depends(db)):
+    """Partidos en juego con marcador y reloj (solo admin; el público no ve nada en vivo)."""
+    sid = stats.current_season(s); sc = stats.scores(s, sid)
+    tn = {t.id: t.name for t in s.query(Team).filter_by(season_id=sid)}
+    ms = s.query(Match).filter_by(season_id=sid, status="live").order_by(Match.date, Match.time)
+    return [dict(id=m.id, round=m.round, venue=m.venue, home=tn[m.home_id], away=tn[m.away_id], score=sc[m.id],
+                 clock=ops.clock_dict(m)) for m in ms]
+
+
+@adm.post("/import")
+def import_xlsx(file: UploadFile = File(...), confirm: bool = False, s: Session = Depends(db)):
+    """Sin confirm: vista previa. Con confirm=true: agrega equipos y jugadores nuevos."""
+    rows, errors = importer.parse(file.file.read(importer.MAX_BYTES + 1))
+    sid = stats.current_season(s)
+    teams, dup = importer.plan(s, sid, rows)
+    out = importer.summary(teams, dup, errors)
+    if confirm:
+        if errors:
+            raise HTTPException(422, "Corrige los errores del archivo antes de importar")
+        if not teams:
+            raise HTTPException(422, "El archivo no tiene filas con equipo y jugador")
+        importer.apply(s, sid, teams)
+        out["applied"] = True
+    return out
 
 
 @adm.delete("/cards/{cid}")

@@ -9,29 +9,12 @@ from sqlalchemy.orm import Session
 
 from . import ops, stats
 from .api import SECRET, db
-from .models import Card, Goal, Match, Participant, Player, Team
+from .models import Card, Foul, Goal, Match, Participant, Player, Team
+from .ops import PERIOD, clock_dict, elapsed, now, stop
 
 ref = APIRouter(prefix="/api/ref")
-PERIOD = 20 * 60          # un solo tiempo de 20 min; después cuenta tiempo extra
 MAX_FAILS, LOCK_SECS = 5, 300
 _fails: dict[str, list] = {}  # ip -> [fallos, bloqueado_hasta]  (en memoria; basta con 1 instancia)
-
-
-def now():
-    return dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
-
-
-def elapsed(m):
-    e = m.clock_acc
-    if m.clock_started_at:
-        e += (now() - m.clock_started_at).total_seconds()
-    return e
-
-
-def stop(m):
-    if m.clock_started_at:
-        m.clock_acc = elapsed(m)
-        m.clock_started_at = None
 
 
 def ref_match(authorization: str = Header(""), s: Session = Depends(db)) -> Match:
@@ -64,10 +47,13 @@ def state(s, m):
         teams.append(dict(id=tid, name=tn[tid], players=[dict(id=p.id, name=p.name, guest=p.guest) for p in ps]))
     ev = [dict(kind="goal", id=g.id, player_id=g.player_id, player=pl[g.player_id].name, team=tn[pl[g.player_id].team_id], own=g.own, minute=g.minute) for g in m.goals]
     ev += [dict(kind="card", id=c.id, player_id=c.player_id, player=pl[c.player_id].name, team=tn[pl[c.player_id].team_id], type=c.type, minute=c.minute) for c in m.cards]
-    ev.sort(key=lambda e: (e["minute"] or 0, e["kind"] != "goal", e["id"]))
+    ev += [dict(kind="foul", id=f.id, player_id=f.player_id, player=pl[f.player_id].name, team=tn[pl[f.player_id].team_id], minute=f.minute) for f in m.fouls]
+    for e in ev:
+        e["team_id"] = pl[e["player_id"]].team_id
+    ev.sort(key=lambda e: (e["minute"] or 0, {"goal": 0, "card": 1, "foul": 2}[e["kind"]], e["id"]))
     return dict(id=m.id, round=m.round, date=m.date.isoformat(), time=m.time.strftime("%H:%M"), venue=m.venue, status=m.status,
                 score=sc, teams=teams, participants=sorted(pids), events=ev,
-                clock=dict(elapsed=elapsed(m), running=m.clock_started_at is not None, period=PERIOD))
+                clock=clock_dict(m))
 
 
 @ref.post("/login")
@@ -111,6 +97,8 @@ def clock(action: str, m: Match = Depends(ref_match), s: Session = Depends(db)):
 
 
 def player_of(s, m, pid):
+    if not isinstance(pid, int) or isinstance(pid, bool):
+        raise HTTPException(422, "Jugador inválido")
     p = s.get(Player, pid)
     if not p or p.team_id not in (m.home_id, m.away_id):
         raise HTTPException(404, "Jugador no pertenece a este partido")
@@ -124,6 +112,18 @@ def mark(s, m, pid):
 
 def minute(m):
     return int(elapsed(m) // 60) + 1
+
+
+@ref.post("/roster/{tid}")
+def add_roster(tid: int, m: Match = Depends(ref_match), s: Session = Depends(db)):
+    """Marca como participante a toda la plantilla (sin invitados) de uno de los dos equipos."""
+    need(m, "scheduled", "live")
+    if tid not in (m.home_id, m.away_id):
+        raise HTTPException(404, "Ese equipo no juega este partido")
+    for p in s.query(Player).filter_by(team_id=tid, guest=False):
+        mark(s, m, p.id)
+    s.commit()
+    return state(s, m)
 
 
 @ref.post("/participants/{pid}")
@@ -158,6 +158,22 @@ def add_card(body: dict, m: Match = Depends(ref_match), s: Session = Depends(db)
         raise HTTPException(422, "Tipo de tarjeta inválido")
     mark(s, m, p.id)
     s.add(Card(match_id=m.id, player_id=p.id, type=body["type"], minute=minute(m))); s.commit()
+    return state(s, m)
+
+
+@ref.post("/fouls")
+def add_foul(body: dict, m: Match = Depends(ref_match), s: Session = Depends(db)):
+    need(m, "live"); p = player_of(s, m, body.get("player_id")); mark(s, m, p.id)
+    s.add(Foul(match_id=m.id, player_id=p.id, minute=minute(m))); s.commit()
+    return state(s, m)
+
+
+@ref.delete("/fouls/{fid}")
+def del_foul(fid: int, m: Match = Depends(ref_match), s: Session = Depends(db)):
+    need(m, "live"); f = s.get(Foul, fid)
+    if not f or f.match_id != m.id:
+        raise HTTPException(404, "No encontrado")
+    s.delete(f); s.commit()
     return state(s, m)
 
 

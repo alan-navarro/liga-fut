@@ -63,8 +63,23 @@ def scorers(db, sid):
     return rows
 
 
+def fouls(db, sid):
+    pl = {p.id: p for p in db.query(Player)}
+    tn = {t.id: t.name for t in db.query(Team)}
+    c = {}
+    for m in db.query(Match).filter_by(season_id=sid, status="finished"):
+        for f in m.fouls:
+            if not pl[f.player_id].guest:
+                c[f.player_id] = c.get(f.player_id, 0) + 1
+    rows = [dict(player=pl[i].name, team=tn[pl[i].team_id], team_id=pl[i].team_id, fouls=n) for i, n in c.items()]
+    rows.sort(key=lambda r: (-r["fouls"], r["player"]))
+    for i, r in enumerate(rows, 1):
+        r["pos"] = i
+    return rows
+
+
 def team_players(db, tid):
-    st = {p.id: dict(id=p.id, name=p.name, pj=0, goals=0, yellow=0, red=0)
+    st = {p.id: dict(id=p.id, name=p.name, pj=0, goals=0, yellow=0, red=0, fouls=0)
           for p in db.query(Player).filter_by(team_id=tid, guest=False)}
     for m in db.query(Match).filter(Match.status == "finished", (Match.home_id == tid) | (Match.away_id == tid)):
         for x in m.participants:
@@ -73,4 +88,6 @@ def team_players(db, tid):
             if g.player_id in st and not g.own: st[g.player_id]["goals"] += 1
         for c in m.cards:
             if c.player_id in st: st[c.player_id]["yellow" if c.type == "yellow" else "red"] += 1
+        for f in m.fouls:
+            if f.player_id in st: st[f.player_id]["fouls"] += 1
     return sorted(st.values(), key=lambda r: (-r["goals"], -r["pj"], r["name"]))
