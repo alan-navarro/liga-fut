@@ -3,7 +3,7 @@ services:
     name: liga
     runtime: docker
     plan: free
-    healthCheckPath: /api/standings
+    healthCheckPath: /healthz
     envVars:
       - key: DATABASE_URL
         sync: false          # la pegas tú en Render (cadena de conexión de Neon)

@@ -17,6 +17,11 @@ app.mount("/admin", StaticFiles(directory=Path(__file__).parent / "static" / "ad
 app.mount("/arbitro", StaticFiles(directory=Path(__file__).parent / "static" / "arbitro", html=True), name="arbitro")
 
 
-@app.get("/", include_in_schema=False)
+@app.get("/healthz", include_in_schema=False)
+def healthz():  # chequeo de salud de Render: no toca la base de datos (así no se cae si Neon está despertando)
+    return {"ok": True}
+
+
+@app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
 def root():
     return RedirectResponse("/admin/")

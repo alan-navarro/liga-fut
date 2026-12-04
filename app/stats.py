@@ -1,4 +1,6 @@
 """Todo lo derivado se calcula desde partidos + eventos; nada se guarda duplicado."""
+from sqlalchemy.orm import selectinload
+
 from .models import Match, Player, Season, Team
 
 
@@ -12,9 +14,9 @@ def current_season(db):
 
 
 def scores(db, sid):
-    tm = {p.id: p.team_id for p in db.query(Player)}
+    tm = {pid: tid for pid, tid in db.query(Player.id, Player.team_id)}
     out = {}
-    for m in db.query(Match).filter_by(season_id=sid):
+    for m in db.query(Match).filter_by(season_id=sid).options(selectinload(Match.goals)):
         h = a = 0
         for g in m.goals:
             t = tm[g.player_id]
@@ -52,7 +54,7 @@ def scorers(db, sid):
     pl = {p.id: p for p in db.query(Player)}
     tn = {t.id: t.name for t in db.query(Team)}
     c = {}
-    for m in db.query(Match).filter_by(season_id=sid, status="finished"):
+    for m in db.query(Match).filter_by(season_id=sid, status="finished").options(selectinload(Match.goals)):
         for g in m.goals:
             if not g.own and not pl[g.player_id].guest:
                 c[g.player_id] = c.get(g.player_id, 0) + 1
@@ -67,7 +69,7 @@ def fouls(db, sid):
     pl = {p.id: p for p in db.query(Player)}
     tn = {t.id: t.name for t in db.query(Team)}
     c = {}
-    for m in db.query(Match).filter_by(season_id=sid, status="finished"):
+    for m in db.query(Match).filter_by(season_id=sid, status="finished").options(selectinload(Match.fouls)):
         for f in m.fouls:
             if not pl[f.player_id].guest:
                 c[f.player_id] = c.get(f.player_id, 0) + 1
@@ -81,7 +83,8 @@ def fouls(db, sid):
 def team_players(db, tid):
     st = {p.id: dict(id=p.id, name=p.name, pj=0, goals=0, yellow=0, red=0, fouls=0)
           for p in db.query(Player).filter_by(team_id=tid, guest=False)}
-    for m in db.query(Match).filter(Match.status == "finished", (Match.home_id == tid) | (Match.away_id == tid)):
+    q = db.query(Match).filter(Match.status == "finished", (Match.home_id == tid) | (Match.away_id == tid))
+    for m in q.options(selectinload(Match.participants), selectinload(Match.goals), selectinload(Match.cards), selectinload(Match.fouls)):
         for x in m.participants:
             if x.player_id in st: st[x.player_id]["pj"] += 1
         for g in m.goals:
