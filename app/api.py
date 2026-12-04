@@ -47,8 +47,10 @@ def or_404(obj):
 def mdict(m, sc, admin=False):
     d = dict(id=m.id, round=m.round, date=m.date.isoformat(), time=m.time.strftime("%H:%M"), venue=m.venue,
              home_id=m.home_id, away_id=m.away_id, status=m.status)
-    if m.status == "finished" or admin:
+    if m.status in ("finished", "live") or admin:
         d["score"] = sc[m.id]
+    if m.status == "live":
+        d["clock"] = ops.clock_dict(m)
     if admin:
         d["pin"] = m.pin
     return d
@@ -60,6 +62,23 @@ def matches(s: Session = Depends(db)):
     sid = stats.current_season(s); sc = stats.scores(s, sid)
     ms = s.query(Match).filter_by(season_id=sid).order_by(Match.round, Match.date, Match.time)
     return [mdict(m, sc) for m in ms]
+
+
+@public.get("/matches/{mid}")
+def match_public(mid: int, s: Session = Depends(db)):
+    m = or_404(s.get(Match, mid))
+    sc = stats.scores(s, m.season_id)
+    d = mdict(m, sc)
+    tn = {t.id: t.name for t in s.query(Team).filter(Team.id.in_([m.home_id, m.away_id]))}
+    d["home"], d["away"] = tn[m.home_id], tn[m.away_id]
+    d["events"] = []
+    if m.status in ("finished", "live"):  # solo goles y tarjetas; sin PIN ni faltas
+        pl = {p.id: p for p in s.query(Player).filter(Player.team_id.in_([m.home_id, m.away_id]))}
+        ev = [dict(kind="goal", id=g.id, player=pl[g.player_id].name, team_id=pl[g.player_id].team_id, own=g.own, minute=g.minute) for g in m.goals]
+        ev += [dict(kind="card", id=c.id, player=pl[c.player_id].name, team_id=pl[c.player_id].team_id, type=c.type, minute=c.minute) for c in m.cards]
+        ev.sort(key=lambda e: (e["minute"] or 0, e["id"]))
+        d["events"] = ev
+    return d
 
 
 @public.get("/standings")
@@ -233,6 +252,25 @@ def edit_match(mid: int, b: MatchIn, s: Session = Depends(db)):
         m.pin = free_pin(s, mid)  # reabierto o sin PIN: asigna uno automáticamente
     s.commit()
     return {"ok": True}
+
+
+@adm.post("/matches/dedupe")
+def dedupe(s: Session = Depends(db)):
+    """Quita partidos repetidos (mismo local, visitante y fecha). Conserva el que tiene más avance/eventos."""
+    sid = stats.current_season(s)
+    groups = {}
+    for m in s.query(Match).filter_by(season_id=sid):
+        groups.setdefault((m.home_id, m.away_id, m.date), []).append(m)
+    rank = {"finished": 3, "live": 2, "postponed": 1, "scheduled": 0}
+    removed = 0
+    for g in groups.values():
+        if len(g) < 2:
+            continue
+        g.sort(key=lambda m: (-rank[m.status], -(len(m.goals) + len(m.cards) + len(m.fouls) + len(m.participants)), m.id))
+        for m in g[1:]:
+            s.delete(m); removed += 1
+    s.commit()
+    return {"removed": removed}
 
 
 @adm.delete("/matches/{mid}")

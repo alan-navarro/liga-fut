@@ -51,6 +51,7 @@ const tM=run(async()=>{[TEAMS,MS]=await Promise.all([api('/admin/teams'),api('/a
  <div id="live"></div>
  <div class="chips">${rounds.map(r=>`<button class="chip ${r==round?'on':''}" onclick="round=${r};tM()">J${r}</button>`).join('')}</div>
  ${MS.filter(m=>m.round==round).map(m=>`<div class="m" onclick="ed(${m.id})"><div class="meta"><b>${fd(m.date)}</b><span>${m.time}</span><span>${esc(m.venue)}</span><span>${ST[m.status]}</span>${m.pin?`<span>PIN ${m.pin}</span>`:''}</div><div class="vs"><span class="r">${tn(m.home_id)}</span><span class="sc">${m.status==='finished'||m.status==='live'?m.score.join(' - '):'vs'}</span><span>${tn(m.away_id)}</span></div><div class="row" style="margin:6px 0 0"><button class="btn ghost" style="min-height:36px;padding:0 14px" onclick="event.stopPropagation();ed(${m.id})">Editar</button><button class="btn ghost" style="min-height:36px;padding:0 14px;color:var(--err);border-color:var(--err)" onclick="event.stopPropagation();del(${m.id})">Eliminar</button></div></div>`).join('')||'<p class="mu">Sin partidos en esta jornada.</p>'}<div id="ed"></div>
+ <div class="panel"><b>Partidos repetidos</b><p class="mu">Si ves el mismo partido dos veces (mismo local, visitante y fecha), esto deja uno solo: el finalizado o con más eventos.</p><div class="row"><button class="btn ghost" onclick="dedupe()">Quitar partidos repetidos</button></div></div>
  <div class="panel"><b>Importar calendario desde Excel</b><p class="mu">Columnas: Jornada, Fecha, Hora, Local, Visitante, Cancha. Los equipos deben existir ya. Solo agrega; el PIN de cada partido se genera solo.</p>
  <div class="row"><a class="btn ghost" style="display:inline-flex;align-items:center;text-decoration:none" href="/api/plantilla-calendario.xlsx" download>Descargar plantilla</a></div>
  <div class="row"><input class="in" id="cf" type="file" accept=".xlsx" aria-label="Archivo Excel del calendario" onchange="$('#cimp').innerHTML=''"><button class="btn" onclick="calGo(false)">Vista previa</button></div><div id="cimp"></div></div>`;liveLoad()});
@@ -102,6 +103,7 @@ const impGo=run(guard(async confirm=>{const f=$('#xf').files[0];if(!f){say('Elig
  ${bad?`<div class="err"><b>Corrige el archivo (${j.errors_total} errores):</b><ul>${j.errors.map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div>`:''}
  ${none&&!bad?'<p class="err">El archivo no tiene filas con equipo y jugador.</p>':''}
  <div class="row"><button class="btn" ${bad||none||(!j.teams_new&&!j.players_new)?'disabled':''} onclick="impGo(true)">Confirmar importación</button></div></div>`}));
+const dedupe=run(guard(async()=>{if(!confirm('¿Quitar los partidos repetidos? Se conserva uno por cada local-visitante-fecha.'))return;const j=await api('/admin/matches/dedupe','POST');say(j.removed?`Se quitaron ${j.removed} partidos repetidos`:'No había partidos repetidos');round=null;tM()}));
 const calGo=run(guard(async confirm=>{const f=$('#cf').files[0];if(!f){say('Elige un archivo .xlsx',1);return}
  const fm=new FormData();fm.append('file',f);
  const r=await fetch('/api/admin/import-calendar?confirm='+(confirm?'true':'false'),{method:'POST',headers:{Authorization:'Bearer '+tok},body:fm});
