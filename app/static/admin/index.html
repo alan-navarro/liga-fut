@@ -87,8 +87,9 @@ const tT=run(async()=>{TEAMS=await api('/admin/teams');
  <div class="row"><input class="in" id="xf" type="file" accept=".xlsx" aria-label="Archivo Excel" onchange="IMP=null;$('#imp').innerHTML=''"><button class="btn" onclick="impGo(false)">Vista previa</button></div><div id="imp"></div></div>
  <div class="row"><input class="in" id="nt" placeholder="Nuevo equipo"><button class="btn" onclick="addT()">Agregar</button></div>
  ${TEAMS.map(t=>`<div class="panel"><b>${esc(t.name)}</b> <span class="mu">${t.players.length} jugadores</span> <button class="btn ghost" style="min-height:32px;padding:0 10px;float:right;color:var(--err);border-color:var(--err)" onclick="delT(${t.id})">Eliminar equipo</button><ul style="clear:both">${t.players.map(p=>`<li>${esc(p.name)} <button class="btn ghost" style="min-height:32px;padding:0 8px" onclick="delP(${p.id})" aria-label="Quitar ${esc(p.name)}">×</button></li>`).join('')}</ul><div class="row"><input class="in" id="np${t.id}" placeholder="Nuevo jugador"><button class="btn ghost" onclick="addP(${t.id})">Agregar</button></div></div>`).join('')}`});
-let IMP=null;
-const impGo=run(async confirm=>{const f=$('#xf').files[0];if(!f){say('Elige un archivo .xlsx',1);return}
+let BUSY=false;
+const guard=f=>async(...a)=>{if(BUSY)return;BUSY=true;try{await f(...a)}finally{BUSY=false}};  /* ignora toques repetidos mientras se importa */
+const impGo=run(guard(async confirm=>{const f=$('#xf').files[0];if(!f){say('Elige un archivo .xlsx',1);return}
  const fm=new FormData();fm.append('file',f);
  const r=await fetch('/api/admin/import?confirm='+(confirm?'true':'false'),{method:'POST',headers:{Authorization:'Bearer '+tok},body:fm});
  const j=await r.json().catch(()=>({}));
@@ -100,8 +101,8 @@ const impGo=run(async confirm=>{const f=$('#xf').files[0];if(!f){say('Elige un a
  <ul>${j.teams.map(x=>`<li>${esc(x.name)} ${x.is_new?'<b class="ok">(nuevo)</b>':''} · +${x.new} jugadores${x.existing?', '+x.existing+' ya existían':''}</li>`).join('')}</ul>
  ${bad?`<div class="err"><b>Corrige el archivo (${j.errors_total} errores):</b><ul>${j.errors.map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div>`:''}
  ${none&&!bad?'<p class="err">El archivo no tiene filas con equipo y jugador.</p>':''}
- <div class="row"><button class="btn" ${bad||none||(!j.teams_new&&!j.players_new)?'disabled':''} onclick="impGo(true)">Confirmar importación</button></div></div>`});
-const calGo=run(async confirm=>{const f=$('#cf').files[0];if(!f){say('Elige un archivo .xlsx',1);return}
+ <div class="row"><button class="btn" ${bad||none||(!j.teams_new&&!j.players_new)?'disabled':''} onclick="impGo(true)">Confirmar importación</button></div></div>`}));
+const calGo=run(guard(async confirm=>{const f=$('#cf').files[0];if(!f){say('Elige un archivo .xlsx',1);return}
  const fm=new FormData();fm.append('file',f);
  const r=await fetch('/api/admin/import-calendar?confirm='+(confirm?'true':'false'),{method:'POST',headers:{Authorization:'Bearer '+tok},body:fm});
  const j=await r.json().catch(()=>({}));
@@ -112,7 +113,7 @@ const calGo=run(async confirm=>{const f=$('#cf').files[0];if(!f){say('Elige un a
  $('#cimp').innerHTML=`<div class="pv"><b>Se crearán ${j.matches_new} partidos en ${j.rounds.length} jornadas.</b><div class="mu">Ya existían ${j.matches_existing} (se ignoran).</div>
  ${j.sample.length?`<ul>${j.sample.map(x=>`<li>${esc(x)}</li>`).join('')}${j.matches_new>j.sample.length?`<li class="mu">… y ${j.matches_new-j.sample.length} más</li>`:''}</ul>`:''}
  ${bad?`<div class="err"><b>Corrige el archivo (${j.errors_total} errores):</b><ul>${j.errors.map(e=>`<li>${esc(e)}</li>`).join('')}${j.errors_total>j.errors.length?`<li>… y ${j.errors_total-j.errors.length} más</li>`:''}</ul></div>`:''}
- <div class="row"><button class="btn" ${bad||!j.matches_new?'disabled':''} onclick="calGo(true)">Confirmar importación</button></div></div>`});
+ <div class="row"><button class="btn" ${bad||!j.matches_new?'disabled':''} onclick="calGo(true)">Confirmar importación</button></div></div>`}));
 const delT=run(async id=>{const t=TEAMS.find(x=>x.id===id);if(!t)return;
  if(!confirm(`¿Eliminar «${t.name}», sus ${t.players.length} jugadores`+(t.matches?` y sus ${t.matches} partidos (${t.finished} finalizados)`:'')+'? '+(t.finished?'Las posiciones y el goleo de sus rivales cambiarán. ':'')+'No se puede deshacer.'))return;
  await api('/admin/teams/'+id,'DELETE');say('Equipo eliminado');tT()});
