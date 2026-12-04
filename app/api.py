@@ -142,6 +142,16 @@ def add_team(b: dict, s: Session = Depends(db)):
     return {"id": t.id}
 
 
+@adm.delete("/teams/{tid}")
+def del_team(tid: int, s: Session = Depends(db)):
+    """Borra el equipo y su plantilla. Solo si no tiene partidos (así no se pierde historial)."""
+    t = or_404(s.get(Team, tid))
+    if s.query(Match).filter((Match.home_id == tid) | (Match.away_id == tid)).first():
+        raise HTTPException(409, "El equipo tiene partidos en el calendario; elimina esos partidos primero")
+    s.delete(t); s.commit()
+    return {"ok": True}
+
+
 @adm.post("/players")
 def add_player(b: dict, s: Session = Depends(db)):
     or_404(s.get(Team, b.get("team_id")))

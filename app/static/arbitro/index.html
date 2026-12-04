@@ -41,11 +41,13 @@ h2{margin:10px 0}.mu{color:var(--mu)}
 </style></head><body>
 <div id="app"></div><div id="toast"></div>
 <script>
+/* Si el navegador bloquea localStorage (modo privado, navegador integrado) la app sigue funcionando; solo no recuerda la sesión */
+let MEM={};const LS={get:k=>{try{return localStorage.getItem(k)}catch(e){return MEM[k]||null}},set:(k,v)=>{MEM[k]=v;try{localStorage.setItem(k,v)}catch(e){}},del:k=>{delete MEM[k];try{localStorage.removeItem(k)}catch(e){}}};
 const $=s=>document.querySelector(s);
 const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let tok=localStorage.getItem('rtok'),S=null,side=0,base=0,t0=0,ownMode=false,seq=0;
+let tok=LS.get('rtok'),S=null,side=0,base=0,t0=0,ownMode=false,seq=0;
 function say(t,bad){const e=$('#toast');e.textContent=t;e.style.display='block';e.style.background=bad?'var(--err)':'';e.style.color=bad?'#fff':'';clearTimeout(say.t);say.t=setTimeout(()=>e.style.display='none',3500)}
-function logout(){tok=null;S=null;localStorage.removeItem('rtok');render()}
+function logout(){tok=null;S=null;LS.del('rtok');render()}
 async function api(p,method='GET',body){
  const r=await fetch('/api/ref'+p,{method,headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:body&&JSON.stringify(body)});
  const j=await r.json().catch(()=>({}));
@@ -73,7 +75,7 @@ function render(){
  if(!tok){$('#app').innerHTML=`<main class="wrap"><h2>⚽ Liga · Árbitro</h2><div class="panel">
   <label class="mu">PIN del partido</label><input class="in" id="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="one-time-code">
   <div class="row"><button class="btn" id="go">Entrar</button></div></div></main>`;
-  $('#go').onclick=async()=>{try{const j=await api('/login','POST',{pin:$('#pin').value});tok=j.token;localStorage.setItem('rtok',tok);load()}catch(e){say(e.message,1)}};return}
+  $('#go').onclick=async()=>{try{const j=await api('/login','POST',{pin:$('#pin').value});tok=j.token;LS.set('rtok',tok);load()}catch(e){say(e.message,1)}};return}
  if(!S){$('#app').innerHTML='<main class="wrap"><p class="mu">Cargando…</p></main>';return}
  const T=S.teams,c=S.clock,live=S.status==='live',fin=S.status==='finished',edit=S.status==='scheduled'||live;
  const ST={scheduled:'Por jugarse',live:c.running?'En juego':'Pausado',finished:'Finalizado',postponed:'Pospuesto'};
