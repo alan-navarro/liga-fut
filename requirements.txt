@@ -1,7 +1,12 @@
-fastapi
-uvicorn[standard]
-sqlalchemy>=2
-psycopg[binary]
-pyjwt
-openpyxl
-python-multipart
+# Versiones fijas: son las probadas juntas. Sin fijar, Render instaló una combinación
+# incompatible (fastapi vs opentelemetry-api) que daba 500 en todas las rutas.
+fastapi==0.165.1
+starlette==1.7.0
+opentelemetry-api==1.45.0
+pydantic==2.13.5
+uvicorn[standard]==0.54.0
+sqlalchemy==2.1.9
+psycopg[binary]>=3.2,<4
+pyjwt==2.15.0
+openpyxl==3.1.5
+python-multipart==0.0.32

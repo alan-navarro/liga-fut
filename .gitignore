@@ -2,3 +2,4 @@ liga.db
 __pycache__/
 .env
 *.pyc
+liga/
