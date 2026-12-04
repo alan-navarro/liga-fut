@@ -32,8 +32,13 @@ main{padding:12px 12px 80px}
 .t0{--sc:var(--c0)}.t1{--sc:var(--c1)}
 .vs .tn{color:var(--sc);border-bottom:3px solid var(--sc);padding-bottom:1px;overflow-wrap:anywhere}
 .seg button::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--sc);margin-right:6px}
-.seg button.on{border-color:var(--sc);color:var(--sc)}
-.panel.tp{border-left:6px solid var(--sc)}.panel.tp .ck.on{background:var(--sc);border-color:var(--sc)}
+
+.panel.tp{border:3px solid var(--sc);background:color-mix(in srgb,var(--sc) 16%,var(--sf))}.panel.tp .ck.on{background:var(--sc);border-color:var(--sc)}
+.panel.tp .p{border-color:color-mix(in srgb,var(--sc) 30%,var(--ln))}
+.seg button{background:color-mix(in srgb,var(--sc) 10%,var(--sf));border-color:color-mix(in srgb,var(--sc) 45%,var(--ln))}
+.seg button.on{background:var(--sc);border-color:var(--sc);color:var(--on)}.seg button.on::before{background:var(--on)}
+.tbar{background:var(--sc);color:var(--on);font:700 19px system-ui;padding:11px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px}.tbar small{font:700 13px system-ui;letter-spacing:.06em;opacity:.9}
+body.t0,body.t1{background:color-mix(in srgb,var(--sc) 11%,var(--bg))}
 .dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--sc)}.ev .dot{margin-right:2px}
 .btn.all{border-color:var(--sc);color:var(--sc)}
 #toast{position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));background:var(--ac);color:var(--on);padding:12px;border-radius:12px;text-align:center;font-weight:600;display:none;z-index:30;max-width:536px;margin:0 auto}
@@ -72,11 +77,12 @@ addEventListener('error',e=>say('Error: '+e.message,1));
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tok)load()});
 
 function render(){
- if(!tok){$('#app').innerHTML=`<main class="wrap"><h2>⚽ Liga · Árbitro</h2><div class="panel">
+ if(!tok){document.body.className='';$('#app').innerHTML=`<main class="wrap"><h2>⚽ Liga · Árbitro</h2><div class="panel">
   <label class="mu">PIN del partido</label><input class="in" id="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="one-time-code">
   <div class="row"><button class="btn" id="go">Entrar</button></div></div></main>`;
   $('#go').onclick=async()=>{try{const j=await api('/login','POST',{pin:$('#pin').value});tok=j.token;LS.set('rtok',tok);load()}catch(e){say(e.message,1)}};return}
  if(!S){$('#app').innerHTML='<main class="wrap"><p class="mu">Cargando…</p></main>';return}
+ document.body.className='t'+side;
  const T=S.teams,c=S.clock,live=S.status==='live',fin=S.status==='finished',edit=S.status==='scheduled'||live;
  const ST={scheduled:'Por jugarse',live:c.running?'En juego':'Pausado',finished:'Finalizado',postponed:'Pospuesto'};
  const cnt=(pid,k,f)=>S.events.filter(e=>e.player_id===pid&&e.kind===k&&f(e)).length;
@@ -87,13 +93,13 @@ function render(){
  <main class="wrap">
   ${S.status==='scheduled'?`<div class="row"><button class="btn" id="b-start">▶ Iniciar partido</button></div><p class="mu">Antes de iniciar, marca quién juega: toca el nombre o usa «Marcar todos».</p>`:''}
   ${live?`<div class="row" style="margin:6px 0"><button class="btn ${ownMode?'red':'ghost'} sm" id="b-own">${ownMode?'Autogol: toca el ⚽ del jugador':'Autogol: apagado (tócalo para activar)'}</button></div>`:''}
-  ${fin?'<div class="banner">Partido finalizado. Solo el admin puede corregirlo.</div>':''}
+  ${fin?'<div class="banner">Partido finalizado.<div class="row"><button class="btn red" id="b-reopen">↩ Reabrir partido</button></div><div class="mu" style="font-weight:400;font-size:14px">Úsalo si lo cerraste por error. Seguirá pausado donde quedó el reloj.</div></div>':''}
   ${S.status==='postponed'?'<div class="banner">Partido pospuesto. Pide al admin que lo reprograme.</div>':''}
   <div class="seg">${T.map((x,i)=>`<button class="t${i} ${i===side?'on':''}" data-side="${i}">${esc(x.name)}</button>`).join('')}</div>
-  <div class="panel tp t${side}" style="padding:4px 12px">${t.players.map(p=>{const on=S.participants.includes(p.id),g=cnt(p.id,'goal',e=>!e.own),og=cnt(p.id,'goal',e=>e.own),y=cnt(p.id,'card',e=>e.type==='yellow'),r=cnt(p.id,'card',e=>e.type==='red'),f=cnt(p.id,'foul',()=>true);
+  <div class="panel tp t${side}" style="padding:0;overflow:hidden"><div class="tbar"><span>Capturando: ${esc(t.name)}</span><small>${side?'VISITANTE':'LOCAL'}</small></div><div style="padding:4px 12px">${t.players.map(p=>{const on=S.participants.includes(p.id),g=cnt(p.id,'goal',e=>!e.own),og=cnt(p.id,'goal',e=>e.own),y=cnt(p.id,'card',e=>e.type==='yellow'),r=cnt(p.id,'card',e=>e.type==='red'),f=cnt(p.id,'foul',()=>true);
    const bd=(g?'⚽'+(g>1?'×'+g:'')+' ':'')+(og?'AG'+(og>1?'×'+og:'')+' ':'')+(y?'🟨'+(y>1?'×'+y:'')+' ':'')+(r?'🟥 ':'')+(f?'✋'+f:'');
    return `<div class="p"><button class="ck ${on?'on':''}" data-ck="${p.id}" ${edit?'':'disabled'} aria-label="Participa">${on?'✓':''}</button><button class="nm ${p.guest?'g':''}" data-pl="${p.id}" ${edit?'':'disabled'}>${esc(p.name)}${bd?`<small>${bd}</small>`:''}</button>${live?`<button class="ab" data-a="goal:${p.id}" aria-label="Gol">⚽</button><button class="ab" data-a="yellow:${p.id}" aria-label="Amarilla">🟨</button><button class="ab" data-a="red:${p.id}" aria-label="Roja">🟥</button><button class="ab" data-a="foul:${p.id}" aria-label="Falta">✋</button>`:''}</div>`}).join('')||'<p class="mu">Sin jugadores registrados.</p>'}
-   ${edit?`<div class="row"><button class="btn ghost sm all" data-all="${t.id}">✓ Marcar todos</button><button class="btn ghost sm" data-guest="${t.id}">+ Invitado</button></div>`:''}</div>
+   ${edit?`<div class="row"><button class="btn ghost sm all" data-all="${t.id}">✓ Marcar todos</button><button class="btn ghost sm" data-guest="${t.id}">+ Invitado</button></div>`:''}</div></div>
   <h3>Eventos</h3><div>${S.events.map(e=>`<div class="ev"><i class="dot t${Math.max(0,T.findIndex(x=>x.id===e.team_id))}"></i><span>${e.minute??'–'}′ ${e.kind==='goal'?(e.own?'⚽ Autogol de ':'⚽ '):e.kind==='foul'?'✋ Falta de ':e.type==='yellow'?'🟨 ':'🟥 '}${esc(e.player)} <span class="mu">(${esc(e.team)})</span></span>${live?`<button class="x" data-ev="${e.kind}" data-id="${e.id}" aria-label="Borrar">✕</button>`:''}</div>`).join('')||'<p class="mu">Sin eventos.</p>'}</div>
   <div class="row"><button class="btn ghost sm" id="b-out">Salir</button></div></main>
 `;
@@ -101,7 +107,8 @@ function render(){
  const bs=$('#b-start');if(bs)bs.onclick=act('/clock/start','POST');
  const bp=$('#b-pause');if(bp)bp.onclick=act('/clock/pause','POST');
  const br=$('#b-resume');if(br)br.onclick=act('/clock/resume','POST');
- const bf=$('#b-fin');if(bf)bf.onclick=()=>{if(confirm(`¿Terminar el partido con marcador ${S.score[0]} - ${S.score[1]}? Ya no podrás editarlo.`))act('/clock/finish','POST')()};
+ const bf=$('#b-fin');if(bf)bf.onclick=()=>{if(confirm(`¿Terminar el partido con marcador ${S.score[0]} - ${S.score[1]}? Si fue por error, podrás reabrirlo.`))act('/clock/finish','POST')()};
+ const bro=$('#b-reopen');if(bro)bro.onclick=()=>{if(confirm('¿Reabrir el partido para seguir capturando?'))act('/clock/reopen','POST')()};
  $('#b-out').onclick=logout;
  on('[data-side]',b=>{side=+b.dataset.side;render()});
  on('[data-ck]',b=>toggle(+b.dataset.ck));

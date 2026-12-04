@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from . import ops, stats
-from .api import SECRET, db
+from .api import SECRET, db, free_pin
 from .models import Card, Foul, Goal, Match, Participant, Player, Team
 from .ops import PERIOD, clock_dict, elapsed, now, stop
 
@@ -88,6 +88,8 @@ def clock(action: str, m: Match = Depends(ref_match), s: Session = Depends(db)):
         need(m, "live")
         if m.clock_started_at is None:
             m.clock_started_at = now()
+    elif action == "reopen":  # el árbitro cerró por error: vuelve a "en juego" en pausa, con el reloj donde quedó
+        need(m, "finished"); m.status = "live"; m.clock_started_at = None; m.pin = free_pin(s, m.id)
     elif action == "finish":
         need(m, "live"); stop(m); m.status = "finished"; m.pin = None  # libera el PIN
     else:
