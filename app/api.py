@@ -131,7 +131,14 @@ def validate(s, b, sid, mid=None):
 @adm.get("/teams")
 def teams(s: Session = Depends(db)):
     sid = stats.current_season(s)
-    return [dict(id=t.id, name=t.name, players=[dict(id=p.id, name=p.name) for p in t.players if not p.guest])
+    cnt = {}
+    for m in s.query(Match).filter_by(season_id=sid):
+        for tid in (m.home_id, m.away_id):
+            c = cnt.setdefault(tid, [0, 0])
+            c[0] += 1
+            c[1] += m.status == "finished"
+    return [dict(id=t.id, name=t.name, players=[dict(id=p.id, name=p.name) for p in t.players if not p.guest],
+                 matches=cnt.get(t.id, [0, 0])[0], finished=cnt.get(t.id, [0, 0])[1])
             for t in s.query(Team).filter_by(season_id=sid).order_by(Team.name)]
 
 
@@ -144,12 +151,15 @@ def add_team(b: dict, s: Session = Depends(db)):
 
 @adm.delete("/teams/{tid}")
 def del_team(tid: int, s: Session = Depends(db)):
-    """Borra el equipo y su plantilla. Solo si no tiene partidos (así no se pierde historial)."""
+    """Borra el equipo, su plantilla y TODOS sus partidos (futuros y finalizados, con sus eventos).
+    Las posiciones y el goleo de los rivales se recalculan solos sin esos partidos."""
     t = or_404(s.get(Team, tid))
-    if s.query(Match).filter((Match.home_id == tid) | (Match.away_id == tid)).first():
-        raise HTTPException(409, "El equipo tiene partidos en el calendario; elimina esos partidos primero")
-    s.delete(t); s.commit()
-    return {"ok": True}
+    ms = s.query(Match).filter((Match.home_id == tid) | (Match.away_id == tid)).all()
+    for m in ms:
+        s.delete(m)  # cascada: participantes, goles, tarjetas y faltas
+    s.flush()
+    s.delete(t); s.commit()  # cascada: jugadores (incluye invitados)
+    return {"ok": True, "matches_deleted": len(ms)}
 
 
 @adm.post("/players")

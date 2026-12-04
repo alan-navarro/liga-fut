@@ -50,7 +50,7 @@ const tM=run(async()=>{[TEAMS,MS]=await Promise.all([api('/admin/teams'),api('/a
  ${TEAMS.length?'':'<p class="mu">Primero crea equipos en la pestaña Equipos.</p>'}
  <div id="live"></div>
  <div class="chips">${rounds.map(r=>`<button class="chip ${r==round?'on':''}" onclick="round=${r};tM()">J${r}</button>`).join('')}</div>
- ${MS.filter(m=>m.round==round).map(m=>`<div class="m" onclick="ed(${m.id})"><div class="meta"><b>${fd(m.date)}</b><span>${m.time}</span><span>${esc(m.venue)}</span><span>${ST[m.status]}</span>${m.pin?`<span>PIN ${m.pin}</span>`:''}</div><div class="vs"><span class="r">${tn(m.home_id)}</span><span class="sc">${m.status==='finished'||m.status==='live'?m.score.join(' - '):'vs'}</span><span>${tn(m.away_id)}</span></div></div>`).join('')||'<p class="mu">Sin partidos en esta jornada.</p>'}<div id="ed"></div>
+ ${MS.filter(m=>m.round==round).map(m=>`<div class="m" onclick="ed(${m.id})"><div class="meta"><b>${fd(m.date)}</b><span>${m.time}</span><span>${esc(m.venue)}</span><span>${ST[m.status]}</span>${m.pin?`<span>PIN ${m.pin}</span>`:''}</div><div class="vs"><span class="r">${tn(m.home_id)}</span><span class="sc">${m.status==='finished'||m.status==='live'?m.score.join(' - '):'vs'}</span><span>${tn(m.away_id)}</span></div><div class="row" style="margin:6px 0 0"><button class="btn ghost" style="min-height:36px;padding:0 14px" onclick="event.stopPropagation();ed(${m.id})">Editar</button><button class="btn ghost" style="min-height:36px;padding:0 14px;color:var(--err);border-color:var(--err)" onclick="event.stopPropagation();del(${m.id})">Eliminar</button></div></div>`).join('')||'<p class="mu">Sin partidos en esta jornada.</p>'}<div id="ed"></div>
  <div class="panel"><b>Importar calendario desde Excel</b><p class="mu">Columnas: Jornada, Fecha, Hora, Local, Visitante, Cancha. Los equipos deben existir ya. Solo agrega; el PIN de cada partido se genera solo.</p>
  <div class="row"><a class="btn ghost" style="display:inline-flex;align-items:center;text-decoration:none" href="/api/plantilla-calendario.xlsx" download>Descargar plantilla</a></div>
  <div class="row"><input class="in" id="cf" type="file" accept=".xlsx" aria-label="Archivo Excel del calendario" onchange="$('#cimp').innerHTML=''"><button class="btn" onclick="calGo(false)">Vista previa</button></div><div id="cimp"></div></div>`;liveLoad()});
@@ -79,7 +79,7 @@ const sv=run(async id=>{const b={round:+$('#fr').value,date:$('#fd').value,time:
  if(id)b.status=$('#fs').value;const j=await api('/admin/matches'+(id?'/'+id:''),id?'PATCH':'POST',b);round=b.round;say('Guardado'+(j&&j.pin&&!id?' · PIN del árbitro: '+j.pin:''));tM()});
 const evDel=run(async(k,mid,id)=>{if(!confirm('¿Borrar?'))return;await api(k==='participants'?`/admin/matches/${mid}/participants/${id}`:`/admin/${k}/${id}`,'DELETE');say('Borrado');ed(mid)});
 const pin=run(async id=>{const j=await api('/admin/matches/'+id+'/pin','POST');say('Nuevo PIN del árbitro: '+j.pin);tM()});
-const del=run(async id=>{if(!confirm('¿Eliminar este partido?'))return;await api('/admin/matches/'+id,'DELETE');tM()});
+const del=run(async id=>{const m=MS.find(x=>x.id===id)||{};if(!confirm(m.status==='finished'?'Este partido ya está finalizado: al eliminarlo cambiarán las posiciones, el goleo y las estadísticas. ¿Eliminar de todos modos?':'¿Eliminar este partido?'))return;await api('/admin/matches/'+id,'DELETE');tM()});
 const tT=run(async()=>{TEAMS=await api('/admin/teams');
  $('#c').innerHTML=`<h2>Equipos</h2>${TEAMS.length?'':'<button class="btn" onclick="demo()">Cargar datos de ejemplo</button>'}
  <div class="panel"><b>Importar desde Excel</b><p class="mu">Una hoja con dos columnas: Equipo y Jugador. Solo agrega; nunca borra ni duplica.</p>
@@ -114,7 +114,7 @@ const calGo=run(async confirm=>{const f=$('#cf').files[0];if(!f){say('Elige un a
  ${bad?`<div class="err"><b>Corrige el archivo (${j.errors_total} errores):</b><ul>${j.errors.map(e=>`<li>${esc(e)}</li>`).join('')}${j.errors_total>j.errors.length?`<li>… y ${j.errors_total-j.errors.length} más</li>`:''}</ul></div>`:''}
  <div class="row"><button class="btn" ${bad||!j.matches_new?'disabled':''} onclick="calGo(true)">Confirmar importación</button></div></div>`});
 const delT=run(async id=>{const t=TEAMS.find(x=>x.id===id);if(!t)return;
- if(!confirm(`¿Eliminar «${t.name}» y sus ${t.players.length} jugadores? No se puede deshacer.`))return;
+ if(!confirm(`¿Eliminar «${t.name}», sus ${t.players.length} jugadores`+(t.matches?` y sus ${t.matches} partidos (${t.finished} finalizados)`:'')+'? '+(t.finished?'Las posiciones y el goleo de sus rivales cambiarán. ':'')+'No se puede deshacer.'))return;
  await api('/admin/teams/'+id,'DELETE');say('Equipo eliminado');tT()});
 const addT=run(async()=>{await api('/admin/teams','POST',{name:$('#nt').value});tT()});
 const addP=run(async t=>{await api('/admin/players','POST',{team_id:t,name:$('#np'+t).value});tT()});
