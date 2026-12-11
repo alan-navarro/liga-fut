@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from .api import adm, public
+from .finance import fin, receipts
 from .referee import ref
 from .models import Base, engine
 
@@ -12,6 +13,8 @@ app = FastAPI(title="Liga API")
 app.include_router(public)
 app.include_router(adm)
 app.include_router(ref)
+app.include_router(fin)
+app.include_router(receipts)
 app.mount("/admin", StaticFiles(directory=Path(__file__).parent / "static" / "admin", html=True), name="admin")
 app.mount("/arbitro", StaticFiles(directory=Path(__file__).parent / "static" / "arbitro", html=True), name="arbitro")
 

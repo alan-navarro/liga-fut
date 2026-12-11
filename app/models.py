@@ -1,7 +1,7 @@
 import datetime as dt
 import os
 
-from sqlalchemy import DateTime, ForeignKey, String, create_engine
+from sqlalchemy import DateTime, ForeignKey, LargeBinary, Numeric, String, create_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 url = os.getenv("DATABASE_URL", "sqlite:///./liga.db")
@@ -29,6 +29,10 @@ class Team(Base):
     season_id: Mapped[int] = mapped_column(ForeignKey("season.id"))
     name: Mapped[str] = mapped_column(String(80))
     players: Mapped[list["Player"]] = relationship(cascade="all, delete-orphan")
+    photo: Mapped["TeamPhoto | None"] = relationship(cascade="all, delete-orphan")
+    payments: Mapped[list["Payment"]] = relationship(cascade="all, delete-orphan")  # tabla vieja (ya sin uso); se conserva para que borrar equipos no choque con la llave foránea
+    contact: Mapped["TeamContact | None"] = relationship(cascade="all, delete-orphan")
+    fees: Mapped[list["FeePayment"]] = relationship(cascade="all, delete-orphan")
 
 
 class Player(Base):
@@ -89,3 +93,43 @@ class Foul(Base):
     match_id: Mapped[int] = mapped_column(ForeignKey("match.id"))
     player_id: Mapped[int] = mapped_column(ForeignKey("player.id"))
     minute: Mapped[int | None] = mapped_column(default=None)
+
+
+class TeamPhoto(Base):  # foto de la plantilla (tabla nueva: no requiere migrar "team")
+    __tablename__ = "team_photo"
+    team_id: Mapped[int] = mapped_column(ForeignKey("team.id"), primary_key=True)
+    mime: Mapped[str] = mapped_column(String(20))
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+    updated: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.utcnow)
+
+
+class Payment(Base):  # OBSOLETO (sustituido por FeePayment / Finanzas). Libro simple por equipo: cargo = lo que debe; pago = lo que abonó. Saldo = cargos - pagos
+    __tablename__ = "payment"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    team_id: Mapped[int] = mapped_column(ForeignKey("team.id"))
+    kind: Mapped[str] = mapped_column(String(5))  # cargo|pago
+    concept: Mapped[str] = mapped_column(String(80))
+    amount = mapped_column(Numeric(10, 2))
+    date: Mapped[dt.date]
+    note: Mapped[str] = mapped_column(String(200), default="")
+
+
+class TeamContact(Base):  # punto de contacto del equipo (tabla nueva: no requiere migrar "team")
+    __tablename__ = "team_contact"
+    team_id: Mapped[int] = mapped_column(ForeignKey("team.id"), primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), default="")
+    email: Mapped[str] = mapped_column(String(120), default="")
+    phone: Mapped[str] = mapped_column(String(20), default="")
+
+
+class FeePayment(Base):  # Finanzas: pago (total o parcial) de la cuota por partido de un equipo en una jornada
+    __tablename__ = "fee_payment"
+    id: Mapped[int] = mapped_column(primary_key=True)  # folio = JED-000001
+    team_id: Mapped[int] = mapped_column(ForeignKey("team.id"))
+    season_id: Mapped[int] = mapped_column(ForeignKey("season.id"))
+    round: Mapped[int]
+    amount = mapped_column(Numeric(10, 2))
+    method: Mapped[str] = mapped_column(String(15))  # efectivo|transferencia|terminal
+    created: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.utcnow)  # UTC
+    token: Mapped[str] = mapped_column(String(32), unique=True)  # para el enlace del comprobante (no adivinable)
+    void: Mapped[bool] = mapped_column(default=False)  # anulado: no cuenta, pero el comprobante queda como ANULADO

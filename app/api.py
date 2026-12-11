@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from . import importer, ops, stats
-from .models import Card, Foul, Goal, Match, Participant, Player, SessionLocal, Team, url as DB_URL
+from .models import Card, Foul, Goal, Match, Participant, Player, SessionLocal, Team, TeamContact, TeamPhoto, url as DB_URL
 
 SECRET = os.getenv("JWT_SECRET", "dev-secret-change-me")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin").strip()  # sin espacios/saltos de línea pegados por accidente
@@ -91,9 +91,9 @@ def scorers(s: Session = Depends(db)):
     return stats.scorers(s, stats.current_season(s))
 
 
-@public.get("/fouls")
-def fouls(s: Session = Depends(db)):
-    return stats.fouls(s, stats.current_season(s))
+@public.get("/cards")
+def cards(s: Session = Depends(db)):
+    return stats.cards(s, stats.current_season(s))
 
 
 @public.get("/plantilla-jugadores.xlsx", include_in_schema=False)
@@ -112,7 +112,14 @@ def calendar_template():
 def team(tid: int, s: Session = Depends(db)):
     t = or_404(s.get(Team, tid))
     row = next(r for r in stats.standings(s, t.season_id) if r["id"] == tid)
-    return dict(summary=row, players=stats.team_players(s, tid))
+    ph = s.query(TeamPhoto.updated).filter_by(team_id=tid).first()
+    return dict(summary=row, players=stats.team_players(s, tid), photo_v=int(ph[0].timestamp()) if ph else None)
+
+
+@public.get("/teams/{tid}/photo")
+def team_photo(tid: int, s: Session = Depends(db)):
+    p = or_404(s.get(TeamPhoto, tid))
+    return Response(p.data, media_type=p.mime, headers={"Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff"})
 
 
 @public.post("/admin/login")
@@ -158,9 +165,58 @@ def teams(s: Session = Depends(db)):
             c = cnt.setdefault(tid, [0, 0])
             c[0] += 1
             c[1] += m.status == "finished"
+    ph = {r[0]: int(r[1].timestamp()) for r in s.query(TeamPhoto.team_id, TeamPhoto.updated)}
+    ct = {c.team_id: dict(name=c.name, email=c.email, phone=c.phone) for c in s.query(TeamContact)}
     return [dict(id=t.id, name=t.name, players=[dict(id=p.id, name=p.name) for p in t.players if not p.guest],
-                 matches=cnt.get(t.id, [0, 0])[0], finished=cnt.get(t.id, [0, 0])[1])
+                 matches=cnt.get(t.id, [0, 0])[0], finished=cnt.get(t.id, [0, 0])[1], photo_v=ph.get(t.id),
+                 contact=ct.get(t.id, dict(name="", email="", phone="")))
             for t in s.query(Team).filter_by(season_id=sid).order_by(Team.name)]
+
+
+MAX_PHOTO = 800 * 1024
+
+
+def photo_mime(b: bytes):
+    if b[:3] == b"\xff\xd8\xff": return "image/jpeg"
+    if b[:8] == b"\x89PNG\r\n\x1a\n": return "image/png"
+    if b[:4] == b"RIFF" and b[8:12] == b"WEBP": return "image/webp"
+    return None
+
+
+@adm.post("/teams/{tid}/photo")
+async def set_photo(tid: int, file: UploadFile = File(...), s: Session = Depends(db)):
+    or_404(s.get(Team, tid))
+    data = await file.read(MAX_PHOTO + 1)
+    if len(data) > MAX_PHOTO:
+        raise HTTPException(413, "La foto pesa más de 800 KB")
+    mime = photo_mime(data)
+    if not mime:
+        raise HTTPException(400, "Solo JPG, PNG o WebP")
+    p = s.get(TeamPhoto, tid)
+    if p:
+        p.data, p.mime, p.updated = data, mime, dt.datetime.utcnow()
+    else:
+        s.add(TeamPhoto(team_id=tid, mime=mime, data=data))
+    s.commit()
+    return {"ok": True}
+
+
+@adm.delete("/teams/{tid}/photo")
+def del_photo(tid: int, s: Session = Depends(db)):
+    p = s.get(TeamPhoto, tid)
+    if p:
+        s.delete(p); s.commit()
+    return {"ok": True}
+
+
+@adm.get("/fouls")
+def fouls_admin(s: Session = Depends(db)):  # las faltas ya no son públicas: solo árbitro y administrador
+    return stats.fouls(s, stats.current_season(s))
+
+
+@adm.get("/attendance")
+def attendance(s: Session = Depends(db)):
+    return stats.attendance(s, stats.current_season(s))
 
 
 @adm.post("/teams")

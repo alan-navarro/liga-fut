@@ -4,7 +4,9 @@ import hmac
 import time
 
 import jwt
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+import threading
+
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from . import ops, stats
@@ -28,6 +30,34 @@ def ref_match(authorization: str = Header(""), s: Session = Depends(db)) -> Matc
     if not m:
         raise HTTPException(401, "Partido no existe")
     return m
+
+
+_SEEN: dict = {}  # (partido, cid) ya procesados: si el teléfono reenvía tras un corte, no se duplica el evento
+_SEEN_LOCK = threading.Lock()
+
+
+def dup(m, body):
+    """True si este envío (cid) ya se aplicó. Se llama una sola vez por petición, justo antes de escribir."""
+    cid = str((body or {}).get("cid") or "")[:40]
+    if not cid:
+        return False
+    with _SEEN_LOCK:
+        if (m.id, cid) in _SEEN:
+            return True
+        if len(_SEEN) > 5000:
+            _SEEN.clear()
+        _SEEN[(m.id, cid)] = 1
+    return False
+
+
+def when_of(body):
+    """Momento real de una acción hecha sin conexión (epoch en segundos); si es raro, se usa 'ahora'."""
+    try:
+        t = dt.datetime.fromtimestamp(float((body or {}).get("ts")), dt.timezone.utc).replace(tzinfo=None)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+    n = now()
+    return t if n - dt.timedelta(hours=12) <= t <= n else None
 
 
 def need(m, *ok):
@@ -79,19 +109,20 @@ def get_match(m: Match = Depends(ref_match), s: Session = Depends(db)):
 
 
 @ref.post("/clock/{action}")
-def clock(action: str, m: Match = Depends(ref_match), s: Session = Depends(db)):
+def clock(action: str, body: dict | None = Body(None), m: Match = Depends(ref_match), s: Session = Depends(db)):
+    at = when_of(body)
     if action == "start":
-        need(m, "scheduled"); m.status = "live"; m.clock_acc = 0.0; m.clock_started_at = now()
+        need(m, "scheduled"); m.status = "live"; m.clock_acc = 0.0; m.clock_started_at = at or now()
     elif action == "pause":
-        need(m, "live"); stop(m)
+        need(m, "live"); stop(m, at)
     elif action == "resume":
         need(m, "live")
         if m.clock_started_at is None:
-            m.clock_started_at = now()
+            m.clock_started_at = at or now()
     elif action == "reopen":  # el árbitro cerró por error: vuelve a "en juego" en pausa, con el reloj donde quedó
         need(m, "finished"); m.status = "live"; m.clock_started_at = None; m.pin = free_pin(s, m.id)
     elif action == "finish":
-        need(m, "live"); stop(m); m.status = "finished"; m.pin = None  # libera el PIN
+        need(m, "live"); stop(m, at); m.status = "finished"; m.pin = None  # libera el PIN
     else:
         raise HTTPException(404, "Acción desconocida")
     s.commit()
@@ -112,7 +143,10 @@ def mark(s, m, pid):
         s.add(Participant(match_id=m.id, player_id=pid))
 
 
-def minute(m):
+def minute(m, body=None):
+    v = (body or {}).get("minute")
+    if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 300:  # minuto marcado en el teléfono (sin conexión)
+        return v
     return int(elapsed(m) // 60) + 1
 
 
@@ -148,8 +182,11 @@ def guest(body: dict, m: Match = Depends(ref_match), s: Session = Depends(db)):
 
 @ref.post("/goals")
 def add_goal(body: dict, m: Match = Depends(ref_match), s: Session = Depends(db)):
-    need(m, "live"); p = player_of(s, m, body.get("player_id")); mark(s, m, p.id)
-    s.add(Goal(match_id=m.id, player_id=p.id, own=bool(body.get("own")), minute=minute(m))); s.commit()
+    need(m, "live"); p = player_of(s, m, body.get("player_id"))
+    if dup(m, body):
+        return state(s, m)
+    mark(s, m, p.id)
+    s.add(Goal(match_id=m.id, player_id=p.id, own=bool(body.get("own")), minute=minute(m, body))); s.commit()
     return state(s, m)
 
 
@@ -158,15 +195,20 @@ def add_card(body: dict, m: Match = Depends(ref_match), s: Session = Depends(db)
     need(m, "live"); p = player_of(s, m, body.get("player_id"))
     if body.get("type") not in ("yellow", "red"):
         raise HTTPException(422, "Tipo de tarjeta inválido")
+    if dup(m, body):
+        return state(s, m)
     mark(s, m, p.id)
-    s.add(Card(match_id=m.id, player_id=p.id, type=body["type"], minute=minute(m))); s.commit()
+    s.add(Card(match_id=m.id, player_id=p.id, type=body["type"], minute=minute(m, body))); s.commit()
     return state(s, m)
 
 
 @ref.post("/fouls")
 def add_foul(body: dict, m: Match = Depends(ref_match), s: Session = Depends(db)):
-    need(m, "live"); p = player_of(s, m, body.get("player_id")); mark(s, m, p.id)
-    s.add(Foul(match_id=m.id, player_id=p.id, minute=minute(m))); s.commit()
+    need(m, "live"); p = player_of(s, m, body.get("player_id"))
+    if dup(m, body):
+        return state(s, m)
+    mark(s, m, p.id)
+    s.add(Foul(match_id=m.id, player_id=p.id, minute=minute(m, body))); s.commit()
     return state(s, m)
 
 

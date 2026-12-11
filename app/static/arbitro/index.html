@@ -41,6 +41,7 @@ main{padding:12px 12px 80px}
 body.t0,body.t1{background:color-mix(in srgb,var(--sc) 11%,var(--bg))}
 .dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--sc)}.ev .dot{margin-right:2px}
 .btn.all{border-color:var(--sc);color:var(--sc)}
+#net{display:none;background:#3a2a00;color:#ffd23c;border:1px solid #ffd23c;border-radius:10px;padding:8px 12px;margin:8px 0;font-weight:700;font-size:13px;text-align:center}
 #toast{position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));background:var(--ac);color:var(--on);padding:12px;border-radius:12px;text-align:center;font-weight:600;display:none;z-index:30;max-width:536px;margin:0 auto}
 h2{margin:10px 0}.mu{color:var(--mu)}
 </style></head><body>
@@ -50,17 +51,61 @@ h2{margin:10px 0}.mu{color:var(--mu)}
 let MEM={};const LS={get:k=>{try{return localStorage.getItem(k)}catch(e){return MEM[k]||null}},set:(k,v)=>{MEM[k]=v;try{localStorage.setItem(k,v)}catch(e){}},del:k=>{delete MEM[k];try{localStorage.removeItem(k)}catch(e){}}};
 const $=s=>document.querySelector(s);
 const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let Q=[];try{Q=JSON.parse(LS.get('rq')||'[]')}catch(e){}
+let OFFLINE=false,flushing=false,dropped=0;
 let tok=LS.get('rtok'),S=null,side=0,base=0,t0=0,ownMode=false,seq=0;
 function say(t,bad){const e=$('#toast');e.textContent=t;e.style.display='block';e.style.background=bad?'var(--err)':'';e.style.color=bad?'#fff':'';clearTimeout(say.t);say.t=setTimeout(()=>e.style.display='none',3500)}
-function logout(){tok=null;S=null;LS.del('rtok');render()}
+function logout(){tok=null;S=null;LS.del('rtok');LS.del('rs');render()}
 async function api(p,method='GET',body){
- const r=await fetch('/api/ref'+p,{method,headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:body&&JSON.stringify(body)});
+ const ac=new AbortController(),to=setTimeout(()=>ac.abort(),8000);let r;
+ try{r=await fetch('/api/ref'+p,{method,signal:ac.signal,headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:body&&JSON.stringify(body)})}
+ catch(e){OFFLINE=true;updateNet();throw Object.assign(new Error('Sin conexión'),{off:true})}finally{clearTimeout(to)}
+ OFFLINE=false;
  const j=await r.json().catch(()=>({}));
- if(r.status===401&&p!=='/login'){logout();throw new Error('Sesión vencida, entra de nuevo')}
+ if(r.status===401&&p!=='/login'){if(!flushing)logout();throw Object.assign(new Error('Sesión vencida, entra de nuevo'),{auth:true})}
  if(!r.ok)throw new Error(typeof j.detail==='string'?j.detail:'Error '+r.status);return j}
-const act=(p,m,b)=>async()=>{seq++;try{setState(await api(p,m,b))}catch(e){say(e.message,1)}};
-function setState(j){S=j;base=j.clock.elapsed;t0=performance.now();render()}
-async function load(){try{setState(await api('/match'))}catch(e){say(e.message,1)}}
+/* ---- Sin conexión: las acciones se guardan en el teléfono y se envían solas al volver la señal ---- */
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const saveQ=()=>LS.set('rq',JSON.stringify(Q));
+const QOK=/^\/(clock\/(start|pause|resume|finish)|goals|cards|fouls|participants\/\d+|roster\/\d+)$|^\/(goals|cards|fouls)\/(\d+|c:.+)$/;
+function updateNet(){const n=$('#net');if(!n)return;const k=Q.length;n.style.display=(OFFLINE||k)?'block':'none';
+ n.textContent=(OFFLINE?'📡 Sin conexión · ':'🔄 Enviando · ')+(k?k+(k>1?' acciones pendientes':' acción pendiente')+' · se envían solas':'todo está guardado')}
+function applyLocal(o){const T=S.teams,ti=id=>T.findIndex(x=>x.id===id),pl=id=>{for(const t of T){const p=t.players.find(x=>x.id===id);if(p)return[t,p]}return[]};
+ const k=o.p.split('/').filter(Boolean),b=o.b||{};
+ if(k[0]==='clock'){const a=k[1];if(a==='start'){S.status='live';base=0;t0=performance.now();S.clock={...S.clock,elapsed:0,running:true}}
+  else if(a==='pause'||a==='finish'){base=cur();S.clock={...S.clock,elapsed:base,running:false};if(a==='finish')S.status='finished'}
+  else if(a==='resume'){t0=performance.now();S.clock={...S.clock,running:true}}return}
+ if(k[0]==='participants'){const id=+k[1];S.participants=o.m==='POST'?[...new Set([...S.participants,id])]:S.participants.filter(x=>x!==id);return}
+ if(k[0]==='roster'){const t=T.find(x=>x.id===+k[1]);if(t)S.participants=[...new Set([...S.participants,...t.players.filter(p=>!p.guest).map(p=>p.id)])];return}
+ if(o.m==='POST'){const[t,p]=pl(b.player_id);if(!t)return;const kind={goals:'goal',cards:'card',fouls:'foul'}[k[0]];
+  S.events.push({kind,id:'c:'+b.cid,player_id:p.id,player:p.name,team:t.name,team_id:t.id,own:!!b.own,type:b.type,minute:b.minute});
+  S.participants=[...new Set([...S.participants,p.id])];
+  if(kind==='goal'){const i=ti(t.id)===(b.own?1:0)?0:1;const j=b.own?1-ti(t.id):ti(t.id);S.score[j]++}return}
+ if(o.m==='DELETE'){const i=S.events.findIndex(e=>String(e.id)===k[1]&&e.kind===({goals:'goal',cards:'card',fouls:'foul'})[k[0]]);if(i<0)return;const e=S.events[i];
+  if(e.kind==='goal'){const ix=ti(e.team_id);S.score[e.own?1-ix:ix]--}S.events.splice(i,1)}}
+function enqueue(p,m,b){
+ if(!QOK.test(p))throw new Error('Esto necesita conexión. Intenta cuando haya señal.');
+ if(m==='DELETE'&&/\/c:/.test(p)){const cid=p.split('/c:')[1];const i=Q.findIndex(o=>o.b&&o.b.cid===cid);  // deshacer algo que aún no se envía: se cancela
+  if(i>=0)Q.splice(i,1);else return;saveQ();const nm=p.split('/')[1];const j=S.events.findIndex(e=>e.id==='c:'+cid);
+  if(j>=0){const e=S.events[j];if(e.kind==='goal'){const ix=S.teams.findIndex(x=>x.id===e.team_id);S.score[e.own?1-ix:ix]--}S.events.splice(j,1)}render();return}
+ const o={p,m,mid:S.id,b:m==='GET'?undefined:{...(b||{})}};
+ if(p.startsWith('/clock/'))o.b.ts=Date.now()/1000;
+ else if(/^\/(goals|cards|fouls)$/.test(p)&&m==='POST'){o.b.cid=o.b.cid||uid();o.b.minute=Math.floor(cur()/60)+1}
+ Q.push(o);saveQ();applyLocal(o);setState(S);updateNet();flush()}
+async function flush(){if(flushing||!Q.length||!tok||!S)return;flushing=true;let n=0;
+ try{while(Q.length){const o=Q[0];
+   if(o.mid!==S.id){Q.shift();saveQ();continue}
+   try{await api(o.p,o.m,o.b)}catch(e){if(e.off||e.auth)break;n++}
+   Q.shift();saveQ();updateNet()}
+  if(!Q.length){await load()}}
+ finally{flushing=false;updateNet()}
+ if(n)say(n+(n>1?' acciones ya no aplicaban y se omitieron':' acción ya no aplicaba y se omitió'),1)}
+const act=(p,m,b)=>async()=>{seq++;
+ try{if(Q.length||OFFLINE&&QOK.test(p)){enqueue(p,m,b);return}
+  setState(await api(p,m,(/^\/(goals|cards|fouls)$/.test(p)&&m==='POST')?{...b,cid:uid()}:b))}
+ catch(e){if(e.off&&QOK.test(p)){try{enqueue(p,m,b)}catch(x){say(x.message,1)}}else say(e.message,1)}};
+function setState(j){S=j;base=j.clock.elapsed;t0=performance.now();LS.set('rs',JSON.stringify({S:j,at:Date.now()}));render()}
+async function load(){try{setState(await api('/match'))}catch(e){if(!e.off)say(e.message,1)}}
 
 const mmss=s=>{s=Math.floor(s);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
 const cur=()=>base+(S.clock.running?(performance.now()-t0)/1000:0);
@@ -69,12 +114,13 @@ setInterval(()=>{const c=$('#clk');if(c&&S){c.textContent=clockHtml();c.classLis
 /* Varios teléfonos con el mismo PIN: consulta el servidor cada 5 s y solo redibuja si algo cambió */
 const sig=j=>JSON.stringify([j.status,j.score,j.participants,j.events,j.teams,j.clock.running]);
 async function poll(){
- if(!tok||!S||document.hidden||!['scheduled','live'].includes(S.status))return;
+ if(!tok||!S||document.hidden)return;if(Q.length){flush();return}if(!['scheduled','live'].includes(S.status))return;
  const s0=seq;try{const j=await api('/match');if(s0!==seq)return;
-  if(sig(j)===sig(S)){base=j.clock.elapsed;t0=performance.now()}else setState(j)}catch(e){}}
+  if(sig(j)===sig(S)){base=j.clock.elapsed;t0=performance.now()}else setState(j)}catch(e){updateNet()}}
 setInterval(poll,5000);
 addEventListener('error',e=>say('Error: '+e.message,1));
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tok)load()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tok)Q.length?flush():load()});
+addEventListener('online',()=>flush());
 
 function render(){
  if(!tok){document.body.className='';$('#app').innerHTML=`<main class="wrap"><h2>⚽ Liga · Árbitro</h2><div class="panel">
@@ -90,7 +136,7 @@ function render(){
  $('#app').innerHTML=`<header><div class="wrap"><div class="vs"><span class="r tn t0">${esc(T[0].name)}</span><span class="sc">${S.score[0]} - ${S.score[1]}</span><span class="tn t1">${esc(T[1].name)}</span></div>
   <div class="hc"><div>${live?(c.running?'<button class="hb" id="b-pause" aria-label="Pausar">⏸</button>':'<button class="hb fill" id="b-resume" aria-label="Reanudar">▶</button>'):''}</div><div class="clk ${live&&!c.running?"pz":""} ${cur()>c.period?'x':''}" id="clk">${clockHtml()}</div><div>${live?'<button class="hb red" id="b-fin" aria-label="Terminar partido">⏹</button>':''}</div></div>
   <div class="st">${ST[S.status]} · J${S.round} · Partido #${S.id}${live&&!c.running?' · PAUSA':''}</div></div></header>
- <main class="wrap">
+ <main class="wrap"><div id="net" class="netbar"></div>
   ${S.status==='scheduled'?`<div class="row"><button class="btn" id="b-start">▶ Iniciar partido</button></div><p class="mu">Antes de iniciar, marca quién juega: toca el nombre o usa «Marcar todos».</p>`:''}
   ${live?`<div class="row" style="margin:6px 0"><button class="btn ${ownMode?'red':'ghost'} sm" id="b-own">${ownMode?'Autogol: toca el ⚽ del jugador':'Autogol: apagado (tócalo para activar)'}</button></div>`:''}
   ${fin?'<div class="banner">Partido finalizado.<div class="row"><button class="btn red" id="b-reopen">↩ Reabrir partido</button></div><div class="mu" style="font-weight:400;font-size:14px">Úsalo si lo cerraste por error. Seguirá pausado donde quedó el reloj.</div></div>':''}
@@ -109,7 +155,8 @@ function render(){
  const br=$('#b-resume');if(br)br.onclick=act('/clock/resume','POST');
  const bf=$('#b-fin');if(bf)bf.onclick=()=>{if(confirm(`¿Terminar el partido con marcador ${S.score[0]} - ${S.score[1]}? Si fue por error, podrás reabrirlo.`))act('/clock/finish','POST')()};
  const bro=$('#b-reopen');if(bro)bro.onclick=()=>{if(confirm('¿Reabrir el partido para seguir capturando?'))act('/clock/reopen','POST')()};
- $('#b-out').onclick=logout;
+ $('#b-out').onclick=()=>{if(Q.length&&!confirm('Hay '+Q.length+' acciones sin enviar. Si sales, se pierden. ¿Salir?'))return;Q=[];saveQ();logout()};
+ updateNet();
  on('[data-side]',b=>{side=+b.dataset.side;render()});
  on('[data-ck]',b=>toggle(+b.dataset.ck));
  on('[data-pl]',b=>toggle(+b.dataset.pl));
@@ -122,5 +169,6 @@ function render(){
 }
 const toggle=pid=>act('/participants/'+pid,S.participants.includes(pid)?'DELETE':'POST')();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
-render();if(tok)load();
+if(tok){try{const c=JSON.parse(LS.get('rs')||'null');if(c&&c.S){S=c.S;base=S.clock.elapsed+(S.clock.running?(Date.now()-c.at)/1000:0);t0=performance.now()}}catch(e){}}
+render();if(tok){Q.length?flush():load()}
 </script></body></html>

@@ -103,6 +103,7 @@ td .y,td .r{display:inline-block;width:10px;height:14px;border-radius:2px;vertic
 .kp b{display:block;font-family:var(--disp);font-weight:400;font-size:30px;line-height:1}
 .kp span{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--mu);font-weight:800}
 .kp div:first-child b{color:var(--ac)}
+.tph{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;border-radius:16px;border:1px solid var(--ln);margin:14px 0 4px;background:var(--bg2)}
 .back{display:inline-block;font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mu);margin-top:20px}
 /* league / contact / gallery */
 .lead{font-size:clamp(20px,4.4vw,30px);line-height:1.25;font-weight:600;max-width:760px}
@@ -169,14 +170,14 @@ function demo(){
  for(let r=1;r<=3;r++)for(let k=0;k<3;k++){const a=(k*2+r)%6,b=(k*2+r+1+k)%6;if(a===b)continue;
   ms.push({id:id++,round:r,date:`2026-0${r+1}-1${k}`,time:`${9+k*2}:00`,venue:"Cancha "+(k+1),home_id:a+1,away_id:b+1,status:r<3?"finished":"scheduled",...(r<3?{score:[(a+k)%4,(b+r)%3]}:{})})}
  const lm=ms.find(m=>m.status==="scheduled");lm.status="live";lm.score=[1,1];lm.clock={elapsed:754,running:true,period:1200};
- const sc=[],fo=[];P.forEach((p,i)=>{const t=N[i%6];sc.push({pos:i+1,player:p+" "+t.split(" ")[0],team:t,team_id:i%6+1,goals:9-i});fo.push({pos:i+1,player:p+" "+t.split(" ")[0],team:t,team_id:i%6+1,fouls:12-i})});
- return{ms,st,sc,fo}}
+ const sc=[],ca=[];P.forEach((p,i)=>{const t=N[i%6];sc.push({pos:i+1,player:p+" "+t.split(" ")[0],team:t,team_id:i%6+1,goals:9-i});ca.push({pos:i+1,player:p+" "+t.split(" ")[0],team:t,team_id:i%6+1,red:i<2?1:0,yellow:5-Math.floor(i/2)})});
+ return{ms,st,sc,ca}}
 async function api(p){const r=await fetch("/api"+p);if(!r.ok)throw new Error(r.status);return r.json()}
 async function load(){
  if(D&&!STALE)return D;
  if(DEMO){D=demo();return D}
- const [ms,st,sc,fo]=await Promise.all([api("/matches"),api("/standings"),api("/scorers"),api("/fouls")]);
- D={ms,st,sc,fo};STALE=false;return D}
+ const [ms,st,sc,ca]=await Promise.all([api("/matches"),api("/standings"),api("/scorers"),api("/cards")]);
+ D={ms,st,sc,ca};STALE=false;return D}
 const LIVE={};
 function setLive(m){if(m.clock)LIVE[m.id]={...m.clock,at:performance.now()};else delete LIVE[m.id]}
 const mmss=s=>{s=Math.max(0,Math.floor(s));return String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0")};
@@ -244,27 +245,32 @@ function rankTable(rows,key,label,ico){
  if(!rows.length)return'<div class="empty">Aún no hay datos.</div>';
  return`<div class="tb tw"><table><thead><tr><th>#</th><th>Jugador</th><th>Equipo</th><th>${label}</th></tr></thead><tbody>${
  rows.slice(0,50).map(r=>`<tr class="${r.pos<=3?"top":""}"><td>${r.pos}</td><td>${esc(r.player)}</td><td style="text-align:left;font-weight:400;color:var(--mu)"><a href="#/equipo/${+r.team_id}">${esc(r.team)}</a></td><td class="pts">${r[key]}</td></tr>`).join("")}</tbody></table></div>`}
+function cardTable(rows){
+ if(!rows.length)return'<div class="empty">Aún no hay tarjetas.</div>';
+ return`<div class="tb tw"><table><thead><tr><th>#</th><th>Jugador</th><th>Equipo</th><th>Amar.</th><th>Rojas</th></tr></thead><tbody>${
+ rows.slice(0,80).map(r=>`<tr><td>${r.pos}</td><td>${esc(r.player)}</td><td style="text-align:left;font-weight:400;color:var(--mu)"><a href="#/equipo/${+r.team_id}">${esc(r.team)}</a></td><td>${r.yellow?`<span class="y"></span>${r.yellow}`:"–"}</td><td>${r.red?`<span class="r"></span>${r.red}`:"–"}</td></tr>`).join("")}</tbody></table></div>`}
 function vTablas(sub){
- sub=["goleo","faltas"].includes(sub)?sub:"posiciones";
- const tabs=[["posiciones","Posiciones"],["goleo","Goleo"],["faltas","Faltas"]];
- const body=sub==="goleo"?rankTable(D.sc,"goals","Goles"):sub==="faltas"?rankTable(D.fo,"fouls","Faltas"):posTable(D.st);
+ sub=["goleo","tarjetas"].includes(sub)?sub:"posiciones";
+ const tabs=[["posiciones","Posiciones"],["goleo","Goleo"],["tarjetas","Tarjetas"]];
+ const body=sub==="goleo"?rankTable(D.sc,"goals","Goles"):sub==="tarjetas"?cardTable(D.ca):posTable(D.st);
  return`<section><div class="sh"><h2 class="d">Tablas</h2></div>
  <div class="chips">${tabs.map(([k,l])=>`<a class="chip ${k===sub?"on":""}" href="#/tablas/${k}">${l}</a>`).join("")}</div>${body}
- <p class="note">${sub==="posiciones"?"Desempate: puntos, diferencia de goles, goles a favor y orden alfabético.":sub==="goleo"?"No incluye autogoles ni jugadores invitados.":"Faltas registradas en partidos finalizados."}</p></section>`}
+ <p class="note">${sub==="posiciones"?"Desempate: puntos, diferencia de goles, goles a favor y orden alfabético.":sub==="goleo"?"No incluye autogoles ni jugadores invitados.":"Tarjetas de partidos finalizados, sin jugadores invitados. Orden: rojas y luego amarillas."}</p></section>`}
 
 async function vEquipo(id){
  const t=D.st.find(x=>x.id===+id);
  if(!t)return`<div class="empty">Equipo no encontrado. <a href="#/tablas" style="text-decoration:underline">Ver tablas</a></div>`;
- let pl;
- if(DEMO)pl=["Luis","Mario","Jorge","Iván","Saúl","Beto","Chuy"].map((n,i)=>({id:i,name:n+" "+t.name.split(" ")[0],pj:t.pj-(i>4?1:0),goals:Math.max(0,5-i),yellow:i%3,red:i===3?1:0,fouls:i+1}));
- else pl=(await api("/teams/"+(+id))).players;
+ let pl,pv=null;
+ if(DEMO)pl=["Luis","Mario","Jorge","Iván","Saúl","Beto","Chuy"].map((n,i)=>({id:i,name:n+" "+t.name.split(" ")[0],pj:t.pj-(i>4?1:0),goals:Math.max(0,5-i),yellow:i%3,red:i===3?1:0}));
+ else{const T=await api("/teams/"+(+id));pl=T.players;pv=T.photo_v}
  const ms=D.ms.filter(m=>m.home_id===t.id||m.away_id===t.id).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
- const rows=pl.map(p=>`<tr><td>${p.pj}</td><td>${esc(p.name)}</td><td>${p.goals}</td><td>${p.yellow?`<span class="y"></span>${p.yellow}`:"–"}</td><td>${p.red?`<span class="r"></span>${p.red}`:"–"}</td><td>${p.fouls}</td></tr>`).join("");
+ const rows=pl.map(p=>`<tr><td>${p.pj}</td><td>${esc(p.name)}</td><td>${p.goals}</td><td>${p.yellow?`<span class="y"></span>${p.yellow}`:"–"}</td><td>${p.red?`<span class="r"></span>${p.red}`:"–"}</td></tr>`).join("");
  return`<a class="back" href="#/tablas">← Tablas</a>
  <div class="th"><h1 class="d">${esc(t.name)}</h1><p class="mu">Posición ${t.pos} · ${t.pts} pts</p></div>
+ ${pv?`<img class="tph" src="/api/teams/${t.id}/photo?v=${pv}" alt="Foto de ${esc(t.name)}" width="1200" height="675" decoding="async">`:""}
  <div class="kp"><div><b>${t.pts}</b><span>Pts</span></div><div><b>${t.pj}</b><span>PJ</span></div><div><b>${t.gf}</b><span>GF</span></div><div><b>${t.gc}</b><span>GC</span></div></div>
  <div class="kp" style="margin-top:0"><div><b>${t.pg}</b><span>Ganados</span></div><div><b>${t.pe}</b><span>Empates</span></div><div><b>${t.pp}</b><span>Perdidos</span></div><div><b>${t.dg>0?"+":""}${t.dg}</b><span>DG</span></div></div>
- <section><div class="sh"><h2 class="d">Plantilla</h2></div>${pl.length?`<div class="tb tw"><table><thead><tr><th>PJ</th><th>Jugador</th><th>Goles</th><th>Amar.</th><th>Rojas</th><th>Faltas</th></tr></thead><tbody>${rows}</tbody></table></div>`:'<div class="empty">Sin jugadores registrados.</div>'}</section>
+ <section><div class="sh"><h2 class="d">Plantilla</h2></div>${pl.length?`<div class="tb tw"><table><thead><tr><th>PJ</th><th>Jugador</th><th>Goles</th><th>Amar.</th><th>Rojas</th></tr></thead><tbody>${rows}</tbody></table></div>`:'<div class="empty">Sin jugadores registrados.</div>'}</section>
  <section><div class="sh"><h2 class="d">Partidos</h2></div>${ms.map(mcard).join("")||'<div class="empty">Sin partidos.</div>'}</section>`}
 
 function vLiga(){

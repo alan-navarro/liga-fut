@@ -12,16 +12,16 @@ def now():
     return dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
 
 
-def elapsed(m):
+def elapsed(m, at=None):
     e = m.clock_acc
     if m.clock_started_at:
-        e += (now() - m.clock_started_at).total_seconds()
+        e += max(0.0, ((at or now()) - m.clock_started_at).total_seconds())
     return e
 
 
-def stop(m):
+def stop(m, at=None):
     if m.clock_started_at:
-        m.clock_acc = elapsed(m)
+        m.clock_acc = elapsed(m, at)
         m.clock_started_at = None
 
 
