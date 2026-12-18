@@ -31,6 +31,7 @@ class Team(Base):
     players: Mapped[list["Player"]] = relationship(cascade="all, delete-orphan")
     photo: Mapped["TeamPhoto | None"] = relationship(cascade="all, delete-orphan")
     payments: Mapped[list["Payment"]] = relationship(cascade="all, delete-orphan")  # tabla vieja (ya sin uso); se conserva para que borrar equipos no choque con la llave foránea
+    colors: Mapped["TeamColors | None"] = relationship(cascade="all, delete-orphan")
     contact: Mapped["TeamContact | None"] = relationship(cascade="all, delete-orphan")
     fees: Mapped[list["FeePayment"]] = relationship(cascade="all, delete-orphan")
 
@@ -133,3 +134,10 @@ class FeePayment(Base):  # Finanzas: pago (total o parcial) de la cuota por part
     created: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.utcnow)  # UTC
     token: Mapped[str] = mapped_column(String(32), unique=True)  # para el enlace del comprobante (no adivinable)
     void: Mapped[bool] = mapped_column(default=False)  # anulado: no cuenta, pero el comprobante queda como ANULADO
+
+
+class TeamColors(Base):  # colores del uniforme (tabla nueva): predominante y vivos, en hex #rrggbb
+    __tablename__ = "team_colors"
+    team_id: Mapped[int] = mapped_column(ForeignKey("team.id"), primary_key=True)
+    primary: Mapped[str] = mapped_column(String(7))
+    secondary: Mapped[str] = mapped_column(String(7))

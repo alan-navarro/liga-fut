@@ -1,6 +1,7 @@
 import datetime as dt
 import hmac
 import os
+import re
 import secrets
 import threading
 
@@ -10,7 +11,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from . import importer, ops, stats
-from .models import Card, Foul, Goal, Match, Participant, Player, SessionLocal, Team, TeamContact, TeamPhoto, url as DB_URL
+from .models import Card, Foul, Goal, Match, Participant, Player, SessionLocal, Team, TeamColors, TeamContact, TeamPhoto, url as DB_URL
 
 SECRET = os.getenv("JWT_SECRET", "dev-secret-change-me")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin").strip()  # sin espacios/saltos de línea pegados por accidente
@@ -83,7 +84,11 @@ def match_public(mid: int, s: Session = Depends(db)):
 
 @public.get("/standings")
 def standings(s: Session = Depends(db)):
-    return stats.standings(s, stats.current_season(s))
+    rows = stats.standings(s, stats.current_season(s))
+    col = {c.team_id: [c.primary, c.secondary] for c in s.query(TeamColors)}
+    for r in rows:
+        r["colors"] = col.get(r["id"])  # [predominante, vivos] o None
+    return rows
 
 
 @public.get("/scorers")
@@ -167,9 +172,10 @@ def teams(s: Session = Depends(db)):
             c[1] += m.status == "finished"
     ph = {r[0]: int(r[1].timestamp()) for r in s.query(TeamPhoto.team_id, TeamPhoto.updated)}
     ct = {c.team_id: dict(name=c.name, email=c.email, phone=c.phone) for c in s.query(TeamContact)}
+    col = {c.team_id: [c.primary, c.secondary] for c in s.query(TeamColors)}
     return [dict(id=t.id, name=t.name, players=[dict(id=p.id, name=p.name) for p in t.players if not p.guest],
                  matches=cnt.get(t.id, [0, 0])[0], finished=cnt.get(t.id, [0, 0])[1], photo_v=ph.get(t.id),
-                 contact=ct.get(t.id, dict(name="", email="", phone="")))
+                 contact=ct.get(t.id, dict(name="", email="", phone="")), colors=col.get(t.id))
             for t in s.query(Team).filter_by(season_id=sid).order_by(Team.name)]
 
 
@@ -217,6 +223,29 @@ def fouls_admin(s: Session = Depends(db)):  # las faltas ya no son públicas: so
 @adm.get("/attendance")
 def attendance(s: Session = Depends(db)):
     return stats.attendance(s, stats.current_season(s))
+
+
+HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+@adm.put("/teams/{tid}/colors")
+def set_colors(tid: int, b: dict, s: Session = Depends(db)):
+    or_404(s.get(Team, tid))
+    p, q = str(b.get("primary") or ""), str(b.get("secondary") or "")
+    if not (HEX.match(p) and HEX.match(q)):
+        raise HTTPException(400, "Colores inválidos")
+    c = s.get(TeamColors, tid) or TeamColors(team_id=tid)
+    c.primary, c.secondary = p.lower(), q.lower()
+    s.add(c); s.commit()
+    return {"ok": True}
+
+
+@adm.delete("/teams/{tid}/colors")
+def del_colors(tid: int, s: Session = Depends(db)):
+    c = s.get(TeamColors, tid)
+    if c:
+        s.delete(c); s.commit()
+    return {"ok": True}
 
 
 @adm.post("/teams")

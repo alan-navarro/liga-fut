@@ -17,6 +17,7 @@ app.include_router(fin)
 app.include_router(receipts)
 app.mount("/admin", StaticFiles(directory=Path(__file__).parent / "static" / "admin", html=True), name="admin")
 app.mount("/arbitro", StaticFiles(directory=Path(__file__).parent / "static" / "arbitro", html=True), name="arbitro")
+app.mount("/piloto", StaticFiles(directory=Path(__file__).parent / "static" / "piloto", html=True), name="piloto")  # demo sin base de datos
 
 
 @app.get("/healthz", include_in_schema=False)

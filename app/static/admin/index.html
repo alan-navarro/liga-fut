@@ -36,6 +36,8 @@ main{padding:16px 16px 60px}.mu{color:var(--mu);font-size:14px}.row{display:flex
 .sheet{position:fixed;inset:auto 0 0 0;z-index:20;max-height:85vh;overflow:auto;background:var(--sf);border-top:2px solid var(--ac);border-radius:16px 16px 0 0;box-shadow:0 -8px 30px #0005;padding:14px 16px calc(18px + env(safe-area-inset-bottom))}
 .sb{max-width:640px;margin:0 auto}.mets{display:grid;grid-template-columns:1fr;gap:8px;margin:8px 0}.mets .btn{min-height:52px;font-size:17px}
 .okbox{border:1px solid var(--ac);border-radius:8px;padding:10px;margin:8px 0}.pr{display:flex;gap:8px;align-items:center;border-top:1px solid var(--ln);padding:8px 0}.pr>div{flex:1}.vd{opacity:.55}.vd b{text-decoration:line-through}
+.cl label{display:inline-flex;align-items:center;gap:6px;font-size:14px}.cl input[type=color]{width:44px;height:36px;border:1px solid var(--ln);border-radius:8px;padding:2px;background:var(--sf)}
+.kit{display:inline-block;width:16px;height:16px;border-radius:50%;background:linear-gradient(135deg,var(--a) 58%,var(--b) 58%);border:1px solid #8888;vertical-align:-2px;margin-right:6px}
 #toast{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));background:var(--tx);color:var(--bg);padding:12px;border-radius:8px;display:none;z-index:9}
 </style></head><body>
 <div id="app"></div><div id="toast" role="status" aria-live="polite"></div>
@@ -101,9 +103,10 @@ const tT=run(async()=>{TEAMS=await api('/admin/teams');
  <div class="row"><a class="btn ghost" style="display:inline-flex;align-items:center;text-decoration:none" href="/api/plantilla-jugadores.xlsx" download>Descargar plantilla</a></div>
  <div class="row"><input class="in" id="xf" type="file" accept=".xlsx" aria-label="Archivo Excel" onchange="IMP=null;$('#imp').innerHTML=''"><button class="btn" onclick="impGo(false)">Vista previa</button></div><div id="imp"></div></div>
  <div class="row"><input class="in" id="nt" placeholder="Nuevo equipo"><button class="btn" onclick="addT()">Agregar</button></div>
- ${TEAMS.map(t=>`<div class="panel"><b>${esc(t.name)}</b> <span class="mu">${t.players.length} jugadores</span> <button class="btn ghost" style="min-height:32px;padding:0 10px;float:right;color:var(--err);border-color:var(--err)" onclick="delT(${t.id})">Eliminar equipo</button>
+ ${TEAMS.map(t=>`<div class="panel">${t.colors?`<span class="kit" style="--a:${t.colors[0]};--b:${t.colors[1]}"></span>`:''}<b>${esc(t.name)}</b> <span class="mu">${t.players.length} jugadores</span> <button class="btn ghost" style="min-height:32px;padding:0 10px;float:right;color:var(--err);border-color:var(--err)" onclick="delT(${t.id})">Eliminar equipo</button>
  <div style="clear:both">${t.photo_v?`<img src="/api/teams/${t.id}/photo?v=${t.photo_v}" alt="Foto de ${esc(t.name)}" style="width:100%;max-height:180px;object-fit:cover;border-radius:8px;margin:8px 0">`:''}
  <div class="row"><input class="in" id="ph${t.id}" type="file" accept="image/*" aria-label="Foto de ${esc(t.name)}"><button class="btn ghost" onclick="upPhoto(${t.id})">${t.photo_v?'Cambiar foto':'Subir foto'}</button>${t.photo_v?`<button class="btn ghost" onclick="delPh(${t.id})">Quitar</button>`:''}</div></div>
+ <div class="row cl"><b>Colores</b><label>Predominante <input type="color" id="c1${t.id}" value="${t.colors?t.colors[0]:'#1d5c3a'}"></label><label>Vivos <input type="color" id="c2${t.id}" value="${t.colors?t.colors[1]:'#ffffff'}"></label><button class="btn ghost sm" onclick="saveCol(${t.id})">${t.colors?'Guardar':'Asignar'}</button>${t.colors?'':'<span class="mu">sin asignar</span>'}</div>
  <details class="ct" ${t.contact.name||t.contact.phone||t.contact.email?'':'open'}><summary><b>Punto de contacto</b> <span class="mu">${t.contact.name?esc(t.contact.name)+(t.contact.phone?' · '+esc(t.contact.phone):''):'sin registrar'}</span></summary>
  <div class="row"><input class="in" id="cn${t.id}" placeholder="Nombre" maxlength="80" value="${esc(t.contact.name)}" aria-label="Nombre del contacto"></div>
  <div class="row"><input class="in" id="cp${t.id}" type="tel" inputmode="tel" placeholder="Teléfono (10 dígitos)" maxlength="20" value="${esc(t.contact.phone)}" aria-label="Teléfono"><input class="in" id="ce${t.id}" type="email" inputmode="email" placeholder="Correo" maxlength="120" value="${esc(t.contact.email)}" aria-label="Correo"></div>
@@ -165,6 +168,8 @@ const upPhoto=run(guard(async id=>{const f=$('#ph'+id).files[0];if(!f){say('Elig
  const j=await r.json().catch(()=>({}));if(r.status===401){tok=null;LS.del('tok');render();return}
  if(!r.ok)throw new Error(typeof j.detail==='string'?j.detail:'Error '+r.status);say('Foto guardada');tT()}));
 const delPh=run(async id=>{if(!confirm('¿Quitar la foto de este equipo?'))return;await api('/admin/teams/'+id+'/photo','DELETE');tT()});
+/* ---- Colores del equipo ---- */
+const saveCol=run(guard(async id=>{await api('/admin/teams/'+id+'/colors','PUT',{primary:$('#c1'+id).value,secondary:$('#c2'+id).value});say('Colores guardados');tT()}));
 /* ---- Punto de contacto ---- */
 const saveC=run(guard(async id=>{await api('/admin/teams/'+id+'/contact','PUT',{name:$('#cn'+id).value,phone:$('#cp'+id).value,email:$('#ce'+id).value});say('Contacto guardado');tT()}));
 /* ---- Finanzas: $800 por equipo por partido; se captura tocando una celda de la matriz ---- */
