@@ -219,17 +219,20 @@ const upPhoto=run(guard(async id=>{const f=$('#ph'+id).files[0];if(!f){say('Elig
  if(!r.ok)throw new Error(typeof j.detail==='string'?j.detail:'Error '+r.status);say('Foto guardada');tT()}));
 const delPh=run(async id=>{if(!confirm('¿Quitar la foto de este equipo?'))return;await api('/admin/teams/'+id+'/photo','DELETE');tT()});
 /* ---- Avisos push a la app del árbitro ---- */
-const tA=run(async()=>{const d=await api('/admin/push');
- $('#c').innerHTML=`<h2>Avisos al árbitro</h2>
- <p class="mu">Envía una notificación a los teléfonos de árbitros que activaron los avisos en su app. Teléfonos suscritos: <b>${d.devices}</b>.</p>
- ${d.devices?'':'<div class="panel">Aún no hay teléfonos suscritos. El árbitro debe abrir su app, entrar con un PIN y tocar «Activar avisos». En iPhone primero tiene que agregar la app a su pantalla de inicio.</div>'}
- <div class="panel"><b>Nuevo aviso</b>
- <div class="row"><input class="in" id="pt" maxlength="60" placeholder="Título (ej. Cambio de horario)" oninput="$('#ptc').textContent=this.value.length+'/60'"></div><div class="mu" id="ptc" style="text-align:right;font-size:12px">0/60</div>
- <div class="row"><textarea class="in" id="pb" maxlength="240" rows="4" placeholder="Mensaje (ej. Mañana el primer partido inicia a las 9:00)" oninput="$('#pbc').textContent=this.value.length+'/240'" style="min-height:110px;resize:vertical"></textarea></div><div class="mu" id="pbc" style="text-align:right;font-size:12px">0/240</div>
- <div class="row"><button class="btn" onclick="pushSend()" ${d.devices?'':'disabled'}>Enviar a ${d.devices} teléfono${d.devices===1?'':'s'}</button></div></div>
- <h2>Enviados</h2>${d.messages.map(m=>`<div class="panel"><b>${esc(m.title)}</b><div>${esc(m.body)}</div><div class="mu" style="font-size:13px">${esc(m.created)} · entregados ${m.sent}${m.failed?` · fallidos ${m.failed}`:''}</div></div>`).join('')||'<p class="mu">Aún no has enviado avisos.</p>'}`});
+let PTG='arbitro';
+const tA=run(async()=>{const d=await api('/admin/push');const n=PTG==='piloto'?d.pilot_devices:d.devices;
+ const L={arbitro:'App del árbitro',piloto:'App piloto'};
+ $('#c').innerHTML=`<h2>Avisos push</h2>
+ <p class="mu">Envía una notificación a los teléfonos que activaron los avisos. No se guardan nombres ni números: solo el registro del teléfono.</p>
+ <div class="row">${Object.entries(L).map(([k,l])=>`<button class="btn ${PTG===k?'':'ghost'}" onclick="PTG='${k}';tA()">${l} · ${k==='piloto'?d.pilot_devices:d.devices}</button>`).join('')}</div>
+ ${n?'':`<div class="panel">Aún no hay teléfonos suscritos en la ${L[PTG].toLowerCase()}. ${PTG==='piloto'?'Se suscriben desde la app piloto con «Activar avisos».':'El árbitro debe entrar con un PIN y tocar «Activar avisos».'} En iPhone primero hay que agregar la app a la pantalla de inicio.</div>`}
+ <div class="panel"><b>Nuevo aviso · ${L[PTG]}</b>
+ <div class="row"><input class="in" id="pt" maxlength="60" placeholder="Título (ej. ${PTG==='piloto'?'Activa la versión completa':'Cambio de horario'})" oninput="$('#ptc').textContent=this.value.length+'/60'"></div><div class="mu" id="ptc" style="text-align:right;font-size:12px">0/60</div>
+ <div class="row"><textarea class="in" id="pb" maxlength="240" rows="4" placeholder="Mensaje" oninput="$('#pbc').textContent=this.value.length+'/240'" style="min-height:110px;resize:vertical"></textarea></div><div class="mu" id="pbc" style="text-align:right;font-size:12px">0/240</div>
+ <div class="row"><button class="btn" onclick="pushSend()" ${n?'':'disabled'}>Enviar a ${n} teléfono${n===1?'':'s'}</button></div></div>
+ <h2>Enviados</h2>${d.messages.map(m=>`<div class="panel"><b>${esc(m.title)}</b> <span class="mu" style="font-size:13px">· ${L[m.target]||esc(m.target)}</span><div>${esc(m.body)}</div><div class="mu" style="font-size:13px">${esc(m.created)} · entregados ${m.sent}${m.failed?` · fallidos ${m.failed}`:''}</div></div>`).join('')||'<p class="mu">Aún no has enviado avisos.</p>'}`});
 const pushSend=run(guard(async()=>{const title=$('#pt').value.trim(),body=$('#pb').value.trim();if(!title||!body){say('Escribe título y mensaje',1);return}
- if(!confirm(`¿Enviar «${title}» a los árbitros?`))return;const r=await api('/admin/push','POST',{title,body});
+ if(!confirm(`¿Enviar «${title}» a la ${PTG==='piloto'?'app piloto':'app del árbitro'}?`))return;const r=await api('/admin/push','POST',{title,body,target:PTG});
  say(`Aviso enviado a ${r.sent} teléfono${r.sent===1?'':'s'}`+(r.failed?` · ${r.failed} fallaron`:'')+(r.removed?` · ${r.removed} ya no existían`:''));tA()}));
 /* ---- Colores del equipo ---- */
 const saveCol=run(guard(async id=>{await api('/admin/teams/'+id+'/colors','PUT',{primary:$('#c1'+id).value,secondary:$('#c2'+id).value});say('Colores guardados');tT()}));

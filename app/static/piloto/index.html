@@ -2,7 +2,7 @@
 <html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Árbitro · Piloto</title>
-<meta name="claude:search" content="App para árbitros de futbol amateur que funciona sin conexión. Se capturan equipos y jugadores a mano, se lleva el reloj y se registran goles, tarjetas, faltas y asistencia. Guarda los marcadores y el resumen de cada partido en el teléfono. Versión de prueba con periodo de demostración.">
+<meta name="claude:search" content="App para árbitros de futbol amateur que funciona sin conexión. Se capturan equipos y jugadores a mano, se lleva el reloj por tiempos y se registran goles, tarjetas, faltas y asistencia. Guarda los marcadores y el resumen de cada partido en el teléfono. Versión de prueba con periodo de demostración.">
 <link rel="manifest" href="manifest.json"><meta name="theme-color" content="#0b0b0c"><link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Árbitro">
 <style>
@@ -52,7 +52,7 @@ body.t0,body.t1{background:color-mix(in srgb,var(--sc) 11%,var(--bg))}
 .mc{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center;width:100%;text-align:left;background:var(--sf);border:1px solid var(--ln);border-radius:12px;padding:12px;margin:8px 0;color:var(--tx);font:600 16px system-ui}
 .mc .r{text-align:right}.mc b{font-size:24px;text-align:center}.mc small{grid-column:1/-1;color:var(--mu);font-weight:400;font-size:13px;text-align:center}
 .sb{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;text-align:center;font-weight:700}.sb b{font-size:46px}
-.tl{display:grid;grid-template-columns:1fr 46px 1fr;gap:6px;align-items:center;min-height:44px;border-bottom:1px solid var(--ln)}.tl .m{text-align:center;color:var(--mu);font-weight:700}.tl .l{text-align:right}
+.tl{display:grid;grid-template-columns:1fr 64px 1fr;gap:6px;align-items:center;min-height:44px;border-bottom:1px solid var(--ln)}.tl .m{text-align:center;color:var(--mu);font-weight:700}.tl .l{text-align:right}
 .tl small{display:block;color:var(--mu);font-size:12px}
 .warn{background:#3a2a00;color:#ffd23c;border:1px solid #ffd23c;border-radius:10px;padding:8px 12px;margin:8px 0;font-weight:600;font-size:14px}
 .dlg{position:fixed;inset:0;z-index:40;background:#0009;display:flex;align-items:flex-end;justify-content:center;padding:16px}.dbox{background:var(--sf);color:var(--tx);border-radius:16px;padding:18px;max-width:520px;width:100%;font-size:17px;margin-bottom:env(safe-area-inset-bottom)}.dbox p{margin:0 0 6px}
@@ -72,7 +72,7 @@ h2{margin:10px 0}h3{margin:16px 0 6px}.mu{color:var(--mu)}
    FECHA_LIMITE (opcional): fecha tope absoluta, aunque borren los datos. null = sin tope.
    LICENCIA_URL: archivo en tu servidor. Si dice {"activo": false} la app se bloquea al conectarse;
    si trae "vence": "AAAA-MM-DD" esa fecha manda (sirve para extender o acortar la prueba). */
-const CFG={CIERRE_AUTO_MIN:50, DIAS_PRUEBA:7, FECHA_LIMITE:null, LICENCIA_URL:'licencia.json', CONTACTO:'Contacta al desarrollador para activar la versión completa.'};
+const CFG={CIERRE_EXTRA_MIN:5, DIAS_PRUEBA:7, FECHA_LIMITE:null, LICENCIA_URL:'licencia.json', CONTACTO:'Contacta al desarrollador para activar la versión completa.'};
 /* =================================================================== */
 let MEM={},STORE_OK=true;
 const LS={get:k=>{try{return localStorage.getItem(k)}catch(e){STORE_OK=false;return MEM[k]??null}},set:(k,v)=>{MEM[k]=v;try{localStorage.setItem(k,v)}catch(e){STORE_OK=false}},del:k=>{delete MEM[k];try{localStorage.removeItem(k)}catch(e){}}};
@@ -117,15 +117,41 @@ const el=m=>Math.max(0,m.acc+(m.startedAt?(Date.now()-m.startedAt)/1000:0));
 const score=m=>{const s=[0,0];m.events.forEach(e=>{if(e.kind==='goal')s[e.own?1-e.side:e.side]++});return s};
 const mmss=s=>{s=Math.floor(s);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
 const clk=m=>{const e=el(m),P=m.period;return e>P?mmss(P)+' +'+mmss(e-P):mmss(e)};
+/* Tiempos: cada tiempo dura m.period s; lo termina el árbitro. Si no lo hace, termina solo CIERRE_EXTRA_MIN después de cumplido. */
+const PN=m=>m.periods||1;
+const ORD=['1er','2º','3er','4º'];
+const pname=(m,n)=>PN(m)===1?'Partido':ORD[n-1]+' tiempo';
+const END=m=>m.period+CFG.CIERRE_EXTRA_MIN*60;
+const brk=m=>m.status==='live'&&m.phase==='break';
+/* Tanda de penales (solo si se configuró y el partido termina empatado) */
+const pk=m=>m.status==='live'&&m.phase==='pens';
+const pkS=m=>{const s=[0,0];(m.pens||[]).forEach(k=>{if(k.scored)s[k.side]++});return s};
+const pkTxt=m=>(m.pens||[]).length?` (${pkS(m)[0]}-${pkS(m)[1]} pen.)`:'';
+const tied=m=>{const s=score(m);return s[0]===s[1]};
+/* Estado de la tanda: N tiros por equipo; si siguen empatados, muerte súbita (un tiro cada uno hasta que uno falle) */
+function pkState(m){const N=m.pkN||5,ps=m.pens||[],t=[0,0],g=[0,0];ps.forEach(k=>{t[k.side]++;if(k.scored)g[k.side]++});
+ let win=null;
+ if(t[0]<=N&&t[1]<=N){if(g[0]+(N-t[0])<g[1])win=1;else if(g[1]+(N-t[1])<g[0])win=0}
+ if(win===null&&t[0]===t[1]&&t[0]>=N&&g[0]!==g[1])win=g[0]>g[1]?0:1;
+ const first=ps.length?ps[0].side:null,next=t[0]===t[1]?(first??0):(t[0]<t[1]?0:1);
+ const sudden=Math.min(t[0],t[1])>=N&&win===null,round=Math.max(t[0],t[1])+(t[0]===t[1]?1:0);
+ return{N,t,g,win,next,sudden,round}}
+const evt=(m,e)=>(PN(m)>1?(e.p||1)+'T ':'')+e.minute+'′';
+const playedTxt=m=>(m.played||[]).map((s,i)=>(PN(m)>1?(i+1)+'T ':'')+(s>m.period?mmss(m.period)+'+'+mmss(s-m.period):mmss(s))).join(' · ')||clk(m);
+function migrate(m){if(!m.periods){m.periods=1;m.cur=1;m.phase='play';m.played=[];if(m.status==='finished')m.played=[m.acc];m.events.forEach(e=>e.p=e.p||1)}}
+function endPeriod(m,t){m.played=m.played||[];m.played[m.cur-1]=t;m.acc=0;m.startedAt=null;
+ if(m.cur<PN(m)){m.phase='break';m.breakAt=Date.now()}
+ else if(m.shootout&&tied(m)){m.phase='pens';m.pens=m.pens||[];m.pkSide=0}  // empate: sigue la tanda de penales
+ else{m.status='finished';m.phase='play';m.ended=Date.now()}}
 /* Cierre automático: si el árbitro no termina el partido, se cierra al llegar el reloj al minuto 50
    (o 10 min después del tiempo reglamentario si este dura más de 40). No aplica si se reabrió a mano. */
-const LIM=m=>Math.max(CFG.CIERRE_AUTO_MIN*60,m.period+600);
 function autoFinish(){let n=0;
- DB.matches.forEach(m=>{if(m.status==='live'&&!m.noAuto&&m.startedAt&&el(m)>=LIM(m)){
-  const over=el(m)-LIM(m);m.acc=LIM(m);m.startedAt=null;m.status='finished';m.ended=Date.now()-over*1000;m.auto=true;n++}});
+ DB.matches.forEach(m=>{migrate(m);if(m.status==='live'&&!brk(m)&&!m.noAuto&&m.startedAt&&el(m)>=END(m)){
+  const over=el(m)-END(m);m.autoEnded=(m.autoEnded||[]).concat(m.cur);endPeriod(m,END(m));
+  if(m.status==='finished'){m.ended=Date.now()-over*1000;m.auto=true}else m.breakAt=Date.now()-over*1000;n++}});
  if(n){save();return true}return false}
 const fdt=t=>new Date(t).toLocaleString('es-MX',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
-const newDraft=()=>({t:[{name:'',color:COLORS[0],players:[]},{name:'',color:COLORS[1],players:[]}],period:20});
+const newDraft=()=>({t:[{name:'',color:COLORS[0],players:[]},{name:'',color:COLORS[1],players:[]}],period:20,periods:2});
 
 /* ---------- Bienvenida: solo si se abre desde el navegador (no desde la pantalla de inicio) ---------- */
 const STANDALONE=(()=>{try{return matchMedia('(display-mode: standalone)').matches||matchMedia('(display-mode: fullscreen)').matches||navigator.standalone===true}catch(e){return false}})();
@@ -155,14 +181,17 @@ function rememberTeam(t){const k=t.name.trim().toLowerCase();if(!k)return;
 /* ---------- Acciones del partido ---------- */
 function act(f){const m=M();if(!m)return;f(m);save();render()}
 const A={
- start:m=>{m.status='live';m.acc=0;m.startedAt=Date.now();m.began=Date.now()},
+ start:m=>{m.status='live';m.cur=1;m.phase='play';m.played=[];m.acc=0;m.startedAt=Date.now();m.began=Date.now()},
+ next:m=>{m.cur++;m.phase='play';m.acc=0;m.startedAt=Date.now()},
+ endP:m=>endPeriod(m,el(m)),
+ stopHere:m=>{m.status='finished';m.phase='play';m.ended=Date.now()},
  pause:m=>{m.acc=el(m);m.startedAt=null},
  resume:m=>{if(!m.startedAt)m.startedAt=Date.now()},
- finish:m=>{m.acc=el(m);m.startedAt=null;m.status='finished';m.ended=Date.now()},
- reopen:m=>{m.status='live';m.noAuto=true;m.auto=false},
+ pkFinish:m=>{m.status='finished';m.phase='play';m.ended=Date.now()},
+ reopen:m=>{if(m.shootout&&(m.pens||[]).length&&tied(m)){m.status='live';m.phase='pens';return}m.status='live';m.phase='play';m.noAuto=true;m.auto=false;m.played=m.played||[];m.cur=Math.max(1,Math.min(m.cur||1,PN(m)));m.acc=m.played[m.cur-1]||0;m.played.length=m.cur-1;m.startedAt=null},
 };
 function addEvent(kind,pid,extra){act(m=>{const s=m.t[0].players.some(p=>p.id===pid)?0:1,p=m.t[s].players.find(x=>x.id===pid);if(!p)return;
- m.events.push({id:uid(),kind,side:s,pid,player:p.name,minute:Math.floor(el(m)/60)+1,at:Date.now(),...extra});
+ m.events.push({id:uid(),kind,side:s,pid,player:p.name,p:m.cur||1,minute:Math.floor(el(m)/60)+1,at:Date.now(),...extra});
  if(!m.present.includes(pid))m.present.push(pid)})}
 
 /* ---------- Pantallas ---------- */
@@ -188,12 +217,31 @@ function render(){
  bind();
 }
 
+/* ---------- Avisos push (anónimos: solo se guarda el registro del teléfono en el servidor) ---------- */
+let SWREG=null,PUSH_ON=false,PUSH_HIDE=LS.get('pl_push_hide')==='1';
+const PUSH_OK=()=>!!SWREG&&'PushManager' in window&&'Notification' in window;
+const b64u=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');s+='='.repeat((4-s.length%4)%4);return Uint8Array.from(atob(s),c=>c.charCodeAt(0))};
+async function pushPost(sub){const r=await fetch('/api/push/piloto/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(sub.toJSON())});if(!r.ok)throw new Error('servidor '+r.status)}
+async function pushSync(){if(!PUSH_OK()||Notification.permission!=='granted')return;
+ try{const sub=await SWREG.pushManager.getSubscription();if(sub){PUSH_ON=true;render();await pushPost(sub)}}catch(e){}}
+async function pushEnable(){
+ try{const perm=await Notification.requestPermission();if(perm!=='granted'){say('Los avisos quedaron desactivados. Puedes activarlos en los ajustes del teléfono.',1);render();return}
+  const k=await (await fetch('/api/push/key')).json();
+  const sub=(await SWREG.pushManager.getSubscription())||await SWREG.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(k.key)});
+  await pushPost(sub);PUSH_ON=true;say('Avisos activados');render()}
+ catch(e){say('No se pudieron activar los avisos (revisa tu conexión)',1)}}
+function pushBox(always){
+ if(PUSH_ON)return always?'<div class="panel">🔔 Avisos activados en este teléfono.</div>':'';
+ if(!always&&PUSH_HIDE)return'';
+ if(!PUSH_OK())return always&&IOS&&!STANDALONE?'<div class="panel">🔔 Para recibir avisos, agrega la app a tu pantalla de inicio y ábrela desde el ícono.</div>':'';
+ if(Notification.permission==='denied')return always?'<div class="panel">🔕 Los avisos están bloqueados. Actívalos en los ajustes del teléfono (Notificaciones → Árbitro).</div>':'';
+ return `<div class="panel">🔔 Recibe avisos y novedades de la app.<div class="row"><button class="btn sm" data-push="on">Activar avisos</button>${always?'':'<button class="btn ghost sm" data-push="x">Ahora no</button>'}</div></div>`}
 function setupView(){
  if(!DB.draft)DB.draft=newDraft();
  const d=DB.draft,t=d.t[side];setColors(d.t);
  document.body.className='t'+side;
  const saved=DB.teams.filter(x=>x.name.toLowerCase()!==(d.t[1-side].name||'').trim().toLowerCase());
- return `<h2>Nuevo partido</h2>
+ return `${pushBox(false)}<h2>Nuevo partido</h2>
  <div class="seg">${d.t.map((x,i)=>`<button class="t${i} ${i===side?'on':''}" data-side="${i}">${i?'Visitante':'Local'}: ${esc(x.name||'—')}</button>`).join('')}</div>
  <div class="panel tp t${side}" style="padding:0;overflow:hidden"><div class="tbar"><span>${side?'Equipo visitante':'Equipo local'}</span><small>${t.players.length} jugadores</small></div><div style="padding:8px 12px 12px">
   <label class="mu" for="tname">Nombre del equipo</label><input class="in" id="tname" maxlength="40" value="${esc(t.name)}" placeholder="Ej. Águilas FC" autocomplete="off">
@@ -203,65 +251,88 @@ function setupView(){
   <div class="row"><input class="in" id="pname" maxlength="40" placeholder="Nombre del jugador" autocomplete="off" enterkeyhint="done"><button class="btn sm" id="padd" style="flex:none">Agregar</button></div>
   ${t.players.map((p,i)=>`<div class="p"><span class="nm" style="display:flex;align-items:center">${i+1}. ${esc(p.name)}</span><button class="x" data-del="${p.id}" aria-label="Quitar">✕</button></div>`).join('')||'<p class="mu">Aún no hay jugadores. Escribe el nombre y toca Agregar (uno por uno).</p>'}
  </div></div>
- <div class="panel"><label class="mu" for="per">Duración del tiempo (minutos)</label><input class="in" id="per" type="number" inputmode="numeric" min="1" max="120" value="${d.period}"></div>
+ <div class="panel"><div class="row" style="margin:0"><div style="flex:1"><label class="mu" for="pns">Tiempos</label><select class="in" id="pns">${[1,2,3,4].map(n=>`<option value="${n}" ${n===(d.periods||2)?'selected':''}>${n}</option>`).join('')}</select></div>
+ <div style="flex:1"><label class="mu" for="per">Minutos por tiempo</label><input class="in" id="per" type="number" inputmode="numeric" min="1" max="90" value="${d.period}"></div></div>
+ <div class="row" style="margin:10px 0 0"><div style="flex:1"><label class="mu" for="sho">Penales si hay empate</label><select class="in" id="sho"><option value="0" ${d.shootout?'':'selected'}>No</option><option value="1" ${d.shootout?'selected':''}>Sí</option></select></div>
+ <div style="flex:1;${d.shootout?'':'opacity:.45'}"><label class="mu" for="pkn">Tiros por equipo</label><select class="in" id="pkn" ${d.shootout?'':'disabled'}>${[1,2,3,4,5,6,7,8,9,10].map(n=>`<option ${n===(d.pkN||5)?'selected':''}>${n}</option>`).join('')}</select></div></div>
+ ${d.shootout?'<p class="mu" style="font-size:14px;margin:4px 0 0">Si siguen empatados después de los tiros, sigue la muerte súbita.</p>':''}
+ <p class="mu" style="font-size:14px;margin:6px 0 0">Cada tiempo lo terminas tú. Si se te olvida, termina solo ${CFG.CIERRE_EXTRA_MIN} min después de cumplido.</p></div>
  <div class="row"><button class="btn" id="ready">Listo: ir al partido ›</button></div>
  ${DB.draft.t.some(x=>x.name||x.players.length)?'<div class="row"><button class="btn ghost sm" id="clear">Limpiar formulario</button></div>':''}`}
 
+function pensPanel(m){
+ const T=m.t,P=pkS(m),K=pkState(m),s=m.pkSide??K.next,t=T[s],ps=(m.pens||[]);
+ const pool=t.players.filter(p=>m.present.includes(p.id));const list=pool.length?pool:t.players;
+ const tries=(pid)=>ps.filter(k=>k.pid===pid);
+ return `<div class="panel" style="border:2px solid var(--ac)"><h2 style="margin:0 0 4px">Tanda de penales</h2>
+ <div class="sb" style="margin:6px 0 10px"><span class="t0" style="color:var(--sc)">${esc(T[0].name)}</span><b style="font-size:40px">${P[0]} - ${P[1]}</b><span class="t1" style="color:var(--sc)">${esc(T[1].name)}</span></div>
+ <p style="text-align:center;margin:0 0 8px;font-weight:700">${K.win!==null?`🏆 Gana ${esc(T[K.win].name)}`:K.sudden?`Muerte súbita · tiro ${K.round}`:`Tiro ${Math.min(K.round,K.N)} de ${K.N}`}</p>
+ ${K.win!==null?`<div class="banner" style="margin:0 0 8px">La tanda ya está decidida. Toca «Finalizar tanda y partido». Si hubo un error, borra el último tiro.</div>`:`<p class="mu" style="margin:0 0 6px;font-size:14px">${ps.length?'Le toca al equipo marcado; cambia solo después de cada tiro.':'Elige el equipo que tira primero.'} Toca ✅ si anotó o ❌ si falló.</p>`}
+ <div class="seg">${T.map((x,i)=>`<button class="t${i} ${i===s?'on':''}" data-pks="${i}">${esc(x.name)} · ${K.t[i]} tiro${K.t[i]===1?'':'s'}</button>`).join('')}</div>
+ <div class="panel tp t${s}" style="padding:4px 12px;margin:8px 0">${list.map(p=>{const k=tries(p.id),g=k.filter(x=>x.scored).length;
+  return `<div class="p"><span class="nm" style="display:flex;flex-direction:column;justify-content:center">${esc(p.name)}${k.length?`<small>${k.map(x=>x.scored?'✅':'❌').join(' ')} · ${g}/${k.length}</small>`:''}</span>${K.win===null?`<button class="ab" style="width:54px" data-pk="1:${p.id}" aria-label="Anotó">✅</button><button class="ab" style="width:54px" data-pk="0:${p.id}" aria-label="Falló">❌</button>`:''}</div>`}).join('')||'<p class="mu">Sin jugadores.</p>'}</div>
+ ${ps.length?`<h3 style="margin:8px 0 4px">Tiros</h3>${ps.map((k,i)=>`<div class="ev"><i class="dot t${k.side}"></i><span>${i+1}. ${k.scored?'✅':'❌'} ${esc(k.player)} <span class="mu">(${esc(T[k.side].name)})</span></span><button class="x" data-pkx="${k.id}" aria-label="Borrar tiro">✕</button></div>`).join('')}`:''}
+ <div class="row"><button class="btn ${K.win===null?'ghost':''}" id="b-pkfin">Finalizar tanda y partido</button></div></div>`}
 function matchView(m,nav,warn){
  document.body.className='t'+side;
- const T=m.t,live=m.status==='live',fin=m.status==='finished',edit=!fin,run=!!m.startedAt,S=score(m);
+ migrate(m);const T=m.t,br=brk(m),pp=pk(m),live=m.status==='live'&&!br&&!pp,fin=m.status==='finished',edit=!fin,run=!!m.startedAt,S=score(m),last=m.cur>=PN(m);
  const cnt=(pid,k,f)=>m.events.filter(e=>e.pid===pid&&e.kind===k&&f(e)).length;
  const t=T[side];
- $('#app').innerHTML=`<header><div class="wrap">${nav}<div class="vs" style="margin-top:6px"><span class="r tn t0">${esc(T[0].name)}</span><span class="sc">${S[0]} - ${S[1]}</span><span class="tn t1">${esc(T[1].name)}</span></div>
-  <div class="hc"><div>${live?(run?'<button class="hb" id="b-pause" aria-label="Pausar">⏸</button>':'<button class="hb fill" id="b-resume" aria-label="Reanudar">▶</button>'):''}</div><div class="clk ${live&&!run?'pz':''} ${el(m)>m.period?'x':''}" id="clk">${clk(m)}</div><div>${live?'<button class="hb red" id="b-fin" aria-label="Terminar partido">⏹</button>':''}</div></div>
-  <div class="st">${{ready:'Por iniciar',live:run?'En juego':'Pausado',finished:'Finalizado'}[m.status]} · ${m.period/60} min${live&&!m.noAuto?` · cierre auto. ${LIM(m)/60}′`:''}${live&&!run?' · PAUSA':''}</div></div></header>
+ $('#app').innerHTML=`<header><div class="wrap">${nav}<div class="vs" style="margin-top:6px"><span class="r tn t0">${esc(T[0].name)}</span><span class="sc">${S[0]} - ${S[1]}${(m.pens||[]).length?`<small style="display:block;font-size:14px;font-weight:700">${pkS(m)[0]}-${pkS(m)[1]} pen.</small>`:''}</span><span class="tn t1">${esc(T[1].name)}</span></div>
+  <div class="hc"><div>${live?(run?'<button class="hb" id="b-pause" aria-label="Pausar">⏸</button>':'<button class="hb fill" id="b-resume" aria-label="Reanudar">▶</button>'):''}</div><div class="clk ${live&&!run?'pz':''} ${live&&el(m)>m.period?'x':''}" ${live||m.status==='ready'?'id="clk"':''}>${pp?'PENALES':br?'DESCANSO':fin?'FINAL':clk(m)}</div><div>${live?`<button class="hb red" id="b-fin" aria-label="${last?'Terminar partido':'Terminar '+pname(m,m.cur)}">⏹</button>`:''}</div></div>
+  <div class="st">${pp?'Tanda de penales':m.status==='ready'?`Por iniciar · ${PN(m)} × ${m.period/60} min${m.shootout?` · ${m.pkN||5} penales si hay empate`:''}`:fin?'Finalizado':br?`Terminó el ${pname(m,m.cur).toLowerCase()} · sigue el ${pname(m,m.cur+1).toLowerCase()}`:`${pname(m,m.cur)} · ${run?'En juego':'Pausado'} · ${m.period/60} min${!m.noAuto?` · cierre auto. ${END(m)/60}′`:''}`}${live&&!run?' · PAUSA':''}</div></div></header>
  <main class="wrap">${warn}
-  ${m.status==='ready'?`<div class="row"><button class="btn" id="b-start">▶ Iniciar partido</button></div><p class="mu">Antes de iniciar, marca quién llegó: toca el nombre o usa «Marcar todos». Ya iniciado, solo se muestran los presentes.</p><div class="row"><button class="btn ghost sm" id="b-edit">‹ Editar equipos</button><button class="btn redg sm" id="b-cancel">Cancelar partido</button></div>`:''}
+  ${m.status==='ready'?`<div class="row"><button class="btn" id="b-start">▶ Iniciar ${PN(m)>1?'1er tiempo':'partido'}</button></div><p class="mu">Antes de iniciar, marca quién llegó: toca el nombre o usa «Marcar todos». Ya iniciado, solo se muestran los presentes.</p><div class="row"><button class="btn ghost sm" id="b-edit">‹ Editar equipos</button><button class="btn redg sm" id="b-cancel">Cancelar partido</button></div>`:''}
+  ${br?`<div class="banner">${(m.autoEnded||[]).includes(m.cur)?`El ${pname(m,m.cur).toLowerCase()} terminó automáticamente (${CFG.CIERRE_EXTRA_MIN} min después de cumplido).<br>`:''}Descanso<div class="row"><button class="btn" id="b-next">▶ Iniciar ${pname(m,m.cur+1).toLowerCase()}</button></div><div class="row"><button class="btn redg sm" id="b-stop">Terminar el partido aquí</button></div></div>`:''}
+  ${pp?pensPanel(m):''}
   ${live?`<div class="row" style="margin:6px 0"><button class="btn ${ownMode?'red':'ghost'} sm" id="b-own">${ownMode?'Autogol: toca el ⚽ del jugador':'Autogol: apagado (tócalo para activar)'}</button></div>`:''}
-  ${fin?`<div class="banner">Partido finalizado: ${esc(T[0].name)} ${S[0]} - ${S[1]} ${esc(T[1].name)}${m.auto?`<div class="mu" style="font-weight:400;font-size:14px">Se cerró automáticamente al minuto ${LIM(m)/60} porque no se terminó a mano.</div>`:''}<div class="row"><button class="btn" id="b-new">+ Nuevo partido</button></div><div class="row"><button class="btn ghost sm" id="b-sum">Ver resumen</button><button class="btn redg sm" id="b-reopen">↩ Reabrir</button></div></div>`:''}
-  <div class="seg">${T.map((x,i)=>`<button class="t${i} ${i===side?'on':''}" data-side="${i}">${esc(x.name)}</button>`).join('')}</div>
-  <div class="panel tp t${side}" style="padding:0;overflow:hidden"><div class="tbar"><span>Capturando: ${esc(t.name)}</span><small>${side?'VISITANTE':'LOCAL'}</small></div><div style="padding:4px 12px">${(m.status==='ready'?t.players:t.players.filter(p=>m.present.includes(p.id))).map(p=>{const on=m.present.includes(p.id),g=cnt(p.id,'goal',e=>!e.own),og=cnt(p.id,'goal',e=>e.own),y=cnt(p.id,'card',e=>e.type==='yellow'),r=cnt(p.id,'card',e=>e.type==='red'),f=cnt(p.id,'foul',()=>true);
+  ${fin?`<div class="banner">Partido finalizado: ${esc(T[0].name)} ${S[0]} - ${S[1]} ${esc(T[1].name)}${pkTxt(m)}${m.auto?`<div class="mu" style="font-weight:400;font-size:14px">Se cerró automáticamente ${CFG.CIERRE_EXTRA_MIN} min después de cumplido el tiempo, porque no se terminó a mano.</div>`:''}<div class="row"><button class="btn" id="b-new">+ Nuevo partido</button></div><div class="row"><button class="btn ghost sm" id="b-sum">Ver resumen</button><button class="btn redg sm" id="b-reopen">↩ Reabrir</button></div></div>`:''}
+  ${pp?'':`<div class="seg">${T.map((x,i)=>`<button class="t${i} ${i===side?'on':''}" data-side="${i}">${esc(x.name)}</button>`).join('')}</div>`}
+  <div class="panel tp t${side}" style="padding:0;overflow:hidden;${pp?'display:none':''}"><div class="tbar"><span>Capturando: ${esc(t.name)}</span><small>${side?'VISITANTE':'LOCAL'}</small></div><div style="padding:4px 12px">${(m.status==='ready'?t.players:t.players.filter(p=>m.present.includes(p.id))).map(p=>{const on=m.present.includes(p.id),g=cnt(p.id,'goal',e=>!e.own),og=cnt(p.id,'goal',e=>e.own),y=cnt(p.id,'card',e=>e.type==='yellow'),r=cnt(p.id,'card',e=>e.type==='red'),f=cnt(p.id,'foul',()=>true);
    const bd=(g?'⚽'+(g>1?'×'+g:'')+' ':'')+(og?'AG'+(og>1?'×'+og:'')+' ':'')+(y?'🟨'+(y>1?'×'+y:'')+' ':'')+(r?'🟥 ':'')+(f?'✋'+f:'');
    const pre=m.status==='ready';
    return `<div class="p">${pre?`<button class="ck ${on?'on':''}" data-ck="${p.id}" aria-label="Participa">${on?'✓':''}</button>`:''}<${pre?'button':'span'} class="nm ${p.guest?'g':''}" ${pre?`data-ck="${p.id}"`:'style="display:flex;flex-direction:column;justify-content:center"'}>${esc(p.name)}${bd?`<small>${bd}</small>`:''}</${pre?'button':'span'}>${live?`<button class="ab" data-a="goal:${p.id}" aria-label="Gol">⚽</button><button class="ab" data-a="yellow:${p.id}" aria-label="Amarilla">🟨</button><button class="ab" data-a="red:${p.id}" aria-label="Roja">🟥</button><button class="ab" data-a="foul:${p.id}" aria-label="Falta">✋</button>`:''}</div>`}).join('')||`<p class="mu">${m.status==='ready'?'Sin jugadores registrados.':'Nadie marcado como presente.'}</p>`}
    ${m.status!=='ready'&&t.players.some(p=>!m.present.includes(p.id))?`<p class="mu" style="margin:12px 0 4px;font-size:14px">No llegaron · toca si alguien se incorpora</p><div class="chips">${t.players.filter(p=>!m.present.includes(p.id)).map(p=>`<button class="chip" data-late="${p.id}">+ ${esc(p.name)}</button>`).join('')}</div>`:''}
    ${m.status==='ready'?`<div class="row"><button class="btn ghost sm all" id="b-all">✓ Marcar todos</button><button class="btn ghost sm" id="b-guest">+ Invitado</button></div>`:''}
    ${edit?`${m.status!=='ready'?'<div class="row"><button class="btn ghost sm" id="b-guest">+ Invitado</button></div>':''}<div class="row"><input class="in" id="pname" maxlength="40" placeholder="Agregar jugador" autocomplete="off" enterkeyhint="done"><button class="btn sm" id="padd" style="flex:none">+</button></div>`:''}</div></div>
-  <h3>Eventos</h3><div>${m.events.slice().reverse().map(e=>`<div class="ev"><i class="dot t${e.side}"></i><span>${e.minute}′ ${e.kind==='goal'?(e.own?'⚽ Autogol de ':'⚽ '):e.kind==='foul'?'✋ Falta de ':e.type==='yellow'?'🟨 ':'🟥 '}${esc(e.player)} <span class="mu">(${esc(T[e.side].name)})</span></span>${live?`<button class="x" data-ev="${e.id}" aria-label="Borrar">✕</button>`:''}</div>`).join('')||'<p class="mu">Sin eventos.</p>'}</div>
+  <h3>Eventos</h3><div>${m.events.slice().reverse().map(e=>`<div class="ev"><i class="dot t${e.side}"></i><span>${evt(m,e)} ${e.kind==='goal'?(e.own?'⚽ Autogol de ':'⚽ '):e.kind==='foul'?'✋ Falta de ':e.type==='yellow'?'🟨 ':'🟥 '}${esc(e.player)} <span class="mu">(${esc(T[e.side].name)})</span></span>${live?`<button class="x" data-ev="${e.id}" aria-label="Borrar">✕</button>`:''}</div>`).join('')||'<p class="mu">Sin eventos.</p>'}</div>
  </main>`;
  bind();
 }
 
 function histView(){
  const ms=DB.matches.slice().sort((a,b)=>(b.began||b.created)-(a.began||a.created));
- return `<h2>Marcadores</h2>${ms.map(m=>{const S=score(m);return `<button class="mc" data-open="${m.id}"><span class="r">${esc(m.t[0].name)}</span><b>${m.status==='ready'?'vs':S[0]+' - '+S[1]}</b><span>${esc(m.t[1].name)}</span><small>${fdt(m.began||m.created)} · ${{ready:'Por iniciar',live:'En juego',finished:'Final'}[m.status]} · ${m.events.length} eventos</small></button>`}).join('')||'<p class="mu">Aún no hay partidos. Crea uno en la pestaña Partido.</p>'}
+ return `<h2>Marcadores</h2>${ms.map(m=>{const S=score(m);return `<button class="mc" data-open="${m.id}"><span class="r">${esc(m.t[0].name)}</span><b>${m.status==='ready'?'vs':S[0]+' - '+S[1]}${(m.pens||[]).length?`<small style="display:block;font-size:12px;color:var(--mu)">${pkS(m)[0]}-${pkS(m)[1]} pen.</small>`:''}</b><span>${esc(m.t[1].name)}</span><small>${fdt(m.began||m.created)} · ${{ready:'Por iniciar',live:'En juego',finished:'Final'}[m.status]} · ${m.events.length} eventos</small></button>`}).join('')||'<p class="mu">Aún no hay partidos. Crea uno en la pestaña Partido.</p>'}
  ${ms.length?`<p class="mu">Se guardan solo en este teléfono. ${DB.matches.length} partido(s).</p>`:''}`}
 
 function detailView(){
  const m=DB.matches.find(x=>x.id===detail);if(!m){view='hist';return histView()}
  setColors(m.t);const S=score(m),T=m.t;
  const cell=e=>`${e.kind==='goal'?(e.own?'⚽ ':'⚽ '):e.kind==='foul'?'✋ ':e.type==='yellow'?'🟨 ':'🟥 '}<b>${esc(e.player)}</b><small>${e.kind==='goal'?(e.own?'Autogol':'Gol'):e.kind==='foul'?'Falta':e.type==='yellow'?'Amarilla':'Roja'}</small>`;
- const ev=m.events.slice().sort((a,b)=>a.minute-b.minute||a.at-b.at).map(e=>{const s=e.kind==='goal'&&e.own?1-e.side:e.side;
-  return `<div class="tl"><div class="l">${s===0?cell(e):''}</div><div class="m">${e.minute}′</div><div>${s===1?cell(e):''}</div></div>`}).join('');
+ migrate(m);const ev=m.events.slice().sort((a,b)=>(a.p||1)-(b.p||1)||a.minute-b.minute||a.at-b.at).map(e=>{const s=e.kind==='goal'&&e.own?1-e.side:e.side;
+  return `<div class="tl"><div class="l">${s===0?cell(e):''}</div><div class="m">${evt(m,e)}</div><div>${s===1?cell(e):''}</div></div>`}).join('');
  const pres=i=>T[i].players.filter(p=>m.present.includes(p.id)).map(p=>esc(p.name)).join(', ')||'—';
  const tally=(i,k,f)=>m.events.filter(e=>e.side===i&&e.kind===k&&f(e)).length;
  return `<div class="row"><button class="btn ghost sm" data-view="hist" style="flex:none">‹ Marcadores</button></div>
  <div class="panel"><div class="sb"><span class="t0" style="color:var(--sc)">${esc(T[0].name)}</span><b>${S[0]} - ${S[1]}</b><span class="t1" style="color:var(--sc)">${esc(T[1].name)}</span></div>
- <p class="mu" style="text-align:center;margin:6px 0 0">${fdt(m.began||m.created)} · ${{ready:'Por iniciar',live:'En juego',finished:'Final'}[m.status]} · tiempo jugado ${clk(m)}${m.auto?` · cerrado automáticamente al minuto ${LIM(m)/60}`:''}</p></div>
+ ${(m.pens||[]).length?`<p style="text-align:center;margin:4px 0 0;font-weight:700">Penales ${pkS(m)[0]} - ${pkS(m)[1]}</p>`:''}
+ <p class="mu" style="text-align:center;margin:6px 0 0">${fdt(m.began||m.created)} · ${{ready:'Por iniciar',live:'En juego',finished:'Final'}[m.status]} · ${PN(m)} × ${m.period/60} min · jugado ${playedTxt(m)}${m.auto?' · cerrado automáticamente':''}</p></div>
  <h3>Resumen</h3>${ev||'<p class="mu">Sin eventos.</p>'}
+ ${(m.pens||[]).length?`<h3>Penales · ${pkS(m)[0]} - ${pkS(m)[1]}</h3><div class="panel">${m.pens.map((k,i)=>`<div class="ev"><i class="dot t${k.side}"></i><span>${i+1}. ${k.scored?'✅ Anotó':'❌ Falló'} ${esc(k.player)} <span class="mu">(${esc(T[k.side].name)})</span></span></div>`).join('')}</div>`:''}
  <h3>Estadísticas</h3><div class="panel" style="padding:8px 12px"><div class="tl" style="grid-template-columns:1fr 130px 1fr;font-weight:700"><div class="l t0" style="color:var(--sc)">${esc(T[0].name)}</div><div></div><div class="t1" style="color:var(--sc)">${esc(T[1].name)}</div></div>${[['🟨 Amarillas','card',e=>e.type==='yellow'],['🟥 Rojas','card',e=>e.type==='red'],['✋ Faltas','foul',()=>true]].map(([l,k,f])=>`<div class="tl" style="grid-template-columns:1fr 130px 1fr"><div class="l"><b>${tally(0,k,f)}</b></div><div class="m" style="font-size:14px">${l}</div><div><b>${tally(1,k,f)}</b></div></div>`).join('')}</div>
  <h3>Asistencia</h3><div class="panel"><p><span class="dot t0"></span> <b>${esc(T[0].name)}</b> (${T[0].players.filter(p=>m.present.includes(p.id)).length}): ${pres(0)}</p><p><span class="dot t1"></span> <b>${esc(T[1].name)}</b> (${T[1].players.filter(p=>m.present.includes(p.id)).length}): ${pres(1)}</p></div>
  <div class="row"><button class="btn" id="share">Compartir resumen</button></div>
  <div class="row">${m.status!=='finished'?`<button class="btn ghost sm" id="goto">Ir al partido</button>`:''}<button class="btn redg sm" id="delm">Eliminar partido</button></div>`}
 
 function teamsView(){
- return `<h2>Equipos guardados</h2><p class="mu">Se guardan solos al crear partidos, para volver a usarlos sin capturar de nuevo.</p>
+ return `<h2>Avisos</h2>${pushBox(true)}<h2>Equipos guardados</h2><p class="mu">Se guardan solos al crear partidos, para volver a usarlos sin capturar de nuevo.</p>
  ${DB.teams.map((t,i)=>`<div class="panel"><div class="row" style="margin:0;align-items:center"><span class="dot" style="--sc:${esc(t.color)}"></span><b style="flex:1">${esc(t.name)}</b><button class="x" data-tdel="${i}" aria-label="Eliminar equipo">✕</button></div><div class="mu" style="font-size:14px">${t.players.map(esc).join(', ')||'Sin jugadores'}</div></div>`).join('')||'<p class="mu">Aún no hay equipos guardados.</p>'}`}
 
 /* ---------- Eventos de la interfaz ---------- */
 function shareText(m){const S=score(m),T=m.t,nm=e=>T[e.side].name;
- const lines=[`⚽ ${T[0].name} ${S[0]} - ${S[1]} ${T[1].name}`,`${fdt(m.began||m.created)} · ${m.status==='finished'?'Final':'En juego'}`,''];
- m.events.filter(e=>e.kind!=='foul').sort((a,b)=>a.minute-b.minute).forEach(e=>lines.push(`${e.minute}′ ${e.kind==='goal'?(e.own?'⚽ Autogol de':'⚽'):e.type==='yellow'?'🟨':'🟥'} ${e.player} (${nm(e)})`));
+ const lines=[`⚽ ${T[0].name} ${S[0]} - ${S[1]} ${T[1].name}${pkTxt(m)}`,`${fdt(m.began||m.created)} · ${m.status==='finished'?'Final':'En juego'}`,''];
+ m.events.filter(e=>e.kind!=='foul').sort((a,b)=>(a.p||1)-(b.p||1)||a.minute-b.minute).forEach(e=>lines.push(`${evt(m,e)} ${e.kind==='goal'?(e.own?'⚽ Autogol de':'⚽'):e.type==='yellow'?'🟨':'🟥'} ${e.player} (${nm(e)})`));
+ if((m.pens||[]).length){const P=pkS(m);lines.push('',`Penales: ${T[0].name} ${P[0]} - ${P[1]} ${T[1].name}`);m.pens.forEach((k,i)=>lines.push(`${i+1}. ${k.scored?'✅':'❌'} ${k.player} (${T[k.side].name})`))}
  return lines.join('\n')}
 function addPlayer(list,name){name=name.trim().replace(/\s+/g,' ');if(!name){say('Escribe el nombre',1);return false}
  if(list.some(p=>p.name.toLowerCase()===name.toLowerCase())){say('Ese jugador ya está',1);return false}
@@ -269,12 +340,16 @@ function addPlayer(list,name){name=name.trim().replace(/\s+/g,' ');if(!name){say
 function bind(){
  const on=(sel,f)=>document.querySelectorAll(sel).forEach(b=>b.onclick=()=>f(b));
  on('[data-view]',b=>{view=b.dataset.view;render();scrollTo(0,0)});
+ on('[data-push]',b=>{if(b.dataset.push==='on')pushEnable();else{PUSH_HIDE=true;LS.set('pl_push_hide','1');render()}});
  on('[data-side]',b=>{side=+b.dataset.side;render()});
  const m=M();
  if(view==='match'&&!m){ // formulario de equipos
   const d=DB.draft,t=d.t[side];
   const tn=$('#tname');tn.oninput=()=>{t.name=tn.value.slice(0,40);save();const sb=document.querySelectorAll('.seg button')[side];if(sb)sb.textContent=(side?'Visitante: ':'Local: ')+(t.name||'—')};
-  const per=$('#per');per.oninput=()=>{d.period=Math.min(120,Math.max(1,parseInt(per.value)||20));save()};
+  const per=$('#per');per.oninput=()=>{d.period=Math.min(90,Math.max(1,parseInt(per.value)||20));save()};
+  const sho=$('#sho');sho.onchange=()=>{d.shootout=sho.value==='1';save();render()};
+  const pkn=$('#pkn');pkn.onchange=()=>{d.pkN=Math.min(10,Math.max(1,parseInt(pkn.value)||5));save()};
+  const pns=$('#pns');pns.onchange=()=>{d.periods=Math.min(4,Math.max(1,parseInt(pns.value)||2));save()};
   const add=()=>{const i=$('#pname');if(addPlayer(t.players,i.value)){save();render();$('#pname').focus()}};
   $('#padd').onclick=add;$('#pname').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();add()}};
   on('[data-del]',b=>{t.players=t.players.filter(p=>p.id!==b.dataset.del);save();render()});
@@ -287,18 +362,30 @@ function bind(){
    if(a.toLowerCase()===b.toLowerCase()){say('Los equipos deben tener nombres distintos',1);return}
    const empty=d.t.filter(x=>!x.players.length).map(x=>x.name);
    if(empty.length&&!await ask(`${empty.join(' y ')} no tiene jugadores. Podrás agregarlos durante el partido. ¿Continuar?`,'Continuar'))return;
-   const mt={id:uid(),created:Date.now(),period:d.period*60,status:'ready',acc:0,startedAt:null,present:[],events:[],
+   const mt={id:uid(),created:Date.now(),period:d.period*60,periods:d.periods||2,shootout:!!d.shootout,pkN:d.pkN||5,pens:[],cur:1,phase:'play',played:[],status:'ready',acc:0,startedAt:null,present:[],events:[],
     t:d.t.map(x=>({name:x.name.trim(),color:x.color,players:x.players.map(p=>({...p}))}))};
    mt.t.forEach(rememberTeam);DB.matches.push(mt);DB.cur=mt.id;DB.draft=null;side=0;save();render();scrollTo(0,0)};
   return}
  if(view==='match'&&m){
   const b=(id,f)=>{const e=$(id);if(e)e.onclick=f};
   b('#b-start',()=>act(A.start));b('#b-pause',()=>act(A.pause));b('#b-resume',()=>act(A.resume));
-  b('#b-fin',async()=>{const S=score(m);if(await ask(`¿Terminar el partido con marcador ${S[0]} - ${S[1]}? Si fue por error, podrás reabrirlo.`,'Terminar',1))act(A.finish)});
+  b('#b-fin',async()=>{const S=score(m),lastP=m.cur>=PN(m);
+   if(lastP){if(await ask(`¿Terminar el partido con marcador ${S[0]} - ${S[1]}? Si fue por error, podrás reabrirlo.`,'Terminar',1))act(A.endP)}
+   else if(await ask(`¿Terminar el ${pname(m,m.cur).toLowerCase()}? Marcador ${S[0]} - ${S[1]}.`,'Terminar '+ORD[m.cur-1]+' tiempo'))act(A.endP)});
+  b('#b-next',()=>act(A.next));
+  on('[data-pks]',e=>act(x=>{x.pkSide=+e.dataset.pks}));
+  on('[data-pk]',e=>{const[sc,id]=e.dataset.pk.split(':');act(x=>{const s=x.pkSide||0,p=x.t[s].players.find(q=>q.id===id);if(!p)return;
+   x.pens=x.pens||[];x.pens.push({id:uid(),side:s,pid:id,player:p.name,scored:sc==='1',at:Date.now()});if(!x.present.includes(id))x.present.push(id);x.pkSide=pkState(x).next})});
+  on('[data-pkx]',async e=>{if(await ask('¿Borrar este tiro?','Borrar',1))act(x=>{x.pens=x.pens.filter(k=>k.id!==e.dataset.pkx);x.pkSide=x.pens.length?pkState(x).next:x.pkSide})});
+  b('#b-pkfin',async()=>{const P=pkS(m),T=m.t;
+   const K=pkState(m);
+   const msg=!(m.pens||[]).length?'No se ha registrado ningún tiro. ¿Finalizar el partido como empate?':K.win!==null?`Gana ${T[K.win].name} ${Math.max(...P)}-${Math.min(...P)} en penales. ¿Finalizar la tanda y el partido?`:`La tanda aún no está decidida (${P[0]}-${P[1]}${K.sudden?', muerte súbita':''}). ¿Finalizar así de todos modos?`;
+   if(await ask(msg,'Finalizar',1))act(A.pkFinish)});
+  b('#b-stop',async()=>{if(await ask('¿Terminar el partido aquí, sin jugar los tiempos que faltan?','Terminar',1))act(A.stopHere)});
   b('#b-reopen',async()=>{if(await ask('¿Reabrir el partido para seguir capturando? Seguirá pausado donde quedó el reloj.','Reabrir'))act(A.reopen)});
   b('#b-new',()=>{DB.cur=null;DB.draft=newDraft();side=0;save();render();scrollTo(0,0)});
   b('#b-sum',()=>{detail=m.id;view='detail';render();scrollTo(0,0)});
-  b('#b-edit',()=>{DB.draft={t:m.t.map(x=>({name:x.name,color:x.color,players:x.players.filter(p=>!p.guest)})),period:m.period/60};DB.matches=DB.matches.filter(x=>x.id!==m.id);DB.cur=null;save();render()});
+  b('#b-edit',()=>{DB.draft={t:m.t.map(x=>({name:x.name,color:x.color,players:x.players.filter(p=>!p.guest)})),period:m.period/60,periods:PN(m),shootout:!!m.shootout,pkN:m.pkN||5};DB.matches=DB.matches.filter(x=>x.id!==m.id);DB.cur=null;save();render()});
   b('#b-cancel',async()=>{if(await ask('¿Cancelar este partido? Se borra y no queda en Marcadores.','Cancelar partido',1)){DB.matches=DB.matches.filter(x=>x.id!==m.id);DB.cur=null;save();render()}});
   b('#b-own',()=>{ownMode=!ownMode;render()});
   b('#b-all',()=>act(x=>{x.t[side].players.filter(p=>!p.guest).forEach(p=>{if(!x.present.includes(p.id))x.present.push(p.id)})}));
@@ -324,6 +411,6 @@ setInterval(()=>{if(autoFinish()){render();say('Partido cerrado automáticamente
 setInterval(()=>{if(lockState().locked)render()},60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){checkRemote();render()}});
 addEventListener('error',e=>say('Error: '+e.message,1));
-try{if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
+try{if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').then(r=>navigator.serviceWorker.ready).then(r=>{SWREG=r;render();pushSync()}).catch(()=>{})}catch(e){}
 autoFinish();save();render();checkRemote();
 </script></body></html>

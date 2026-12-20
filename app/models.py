@@ -174,3 +174,18 @@ class MatchFlag(Base):  # marcas extra del partido (tabla nueva para no alterar 
     match_id: Mapped[int] = mapped_column(ForeignKey("match.id"), primary_key=True)
     auto_closed: Mapped[bool] = mapped_column(default=False)  # lo cerró el sistema al minuto 50
     no_auto: Mapped[bool] = mapped_column(default=False)  # se reabrió a mano: ya no se cierra solo
+
+
+class PilotSub(Base):  # teléfono con la app piloto suscrito a avisos (anónimo: no se sabe quién es)
+    __tablename__ = "pilot_sub"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    endpoint: Mapped[str] = mapped_column(String(1000), unique=True)
+    p256dh: Mapped[str] = mapped_column(String(200))
+    auth: Mapped[str] = mapped_column(String(100))
+    created: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.utcnow)
+
+
+class PushMsgMeta(Base):  # a qué app se envió cada aviso (arbitro|piloto)
+    __tablename__ = "push_msg_meta"
+    msg_id: Mapped[int] = mapped_column(ForeignKey("push_msg.id"), primary_key=True)
+    target: Mapped[str] = mapped_column(String(10))

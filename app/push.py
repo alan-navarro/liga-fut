@@ -13,7 +13,9 @@ from pywebpush import WebPushException, webpush
 from sqlalchemy.orm import Session
 
 from .api import db, require_admin
-from .models import AppSetting, PushMsg, PushSub
+from urllib.parse import urlparse
+
+from .models import AppSetting, PilotSub, PushMsg, PushMsgMeta, PushSub
 from .referee import ref_match
 
 MX = dt.timezone(dt.timedelta(hours=-6))
@@ -55,18 +57,38 @@ def _sub(b: dict):
         p, a = str(k["p256dh"]), str(k["auth"])
     except (KeyError, TypeError):
         raise HTTPException(400, "Suscripción inválida")
-    if not ep.startswith("https://") or len(ep) > 1000 or len(p) > 200 or len(a) > 100:
+    host = (urlparse(ep).hostname or "").lower()
+    if not ep.startswith("https://") or len(ep) > 1000 or len(p) > 200 or len(a) > 100 or not host.endswith(PUSH_HOSTS):
         raise HTTPException(400, "Suscripción inválida")
     return ep, p, a
 
 
-@push_ref.post("/subscribe")
-def subscribe(b: dict, _m=Depends(ref_match), s: Session = Depends(db)):
+# Solo servicios de push reales (Google, Apple, Mozilla, Microsoft): evita que alguien registre direcciones arbitrarias
+PUSH_HOSTS = ("fcm.googleapis.com", "android.googleapis.com", "push.apple.com", "push.services.mozilla.com", "notify.windows.com")
+
+
+def _save(s, Model, b):
     ep, p, a = _sub(b)
-    x = s.query(PushSub).filter_by(endpoint=ep).first() or PushSub(endpoint=ep)
+    x = s.query(Model).filter_by(endpoint=ep).first() or Model(endpoint=ep)
     x.p256dh, x.auth = p, a
     s.add(x); s.commit()
     return {"ok": True}
+
+
+@push_pub.post("/piloto/subscribe")
+def pilot_subscribe(b: dict, s: Session = Depends(db)):  # la app piloto no tiene sesión: suscripción anónima
+    return _save(s, PilotSub, b)
+
+
+@push_pub.post("/piloto/unsubscribe")
+def pilot_unsubscribe(b: dict, s: Session = Depends(db)):
+    s.query(PilotSub).filter_by(endpoint=str(b.get("endpoint", ""))).delete(); s.commit()
+    return {"ok": True}
+
+
+@push_ref.post("/subscribe")
+def subscribe(b: dict, _m=Depends(ref_match), s: Session = Depends(db)):
+    return _save(s, PushSub, b)
 
 
 @push_ref.post("/unsubscribe")
@@ -75,14 +97,16 @@ def unsubscribe(b: dict, _m=Depends(ref_match), s: Session = Depends(db)):
     return {"ok": True}
 
 
-def mdict(m):
-    return dict(id=m.id, title=m.title, body=m.body, sent=m.sent, failed=m.failed,
+def mdict(m, target="arbitro"):
+    return dict(id=m.id, target=target, title=m.title, body=m.body, sent=m.sent, failed=m.failed,
                 created=m.created.replace(tzinfo=dt.timezone.utc).astimezone(MX).strftime("%Y-%m-%d %H:%M"))
 
 
 @push_adm.get("")
 def status(s: Session = Depends(db)):
-    return {"devices": s.query(PushSub).count(), "messages": [mdict(m) for m in s.query(PushMsg).order_by(PushMsg.id.desc()).limit(20)]}
+    tg = {x.msg_id: x.target for x in s.query(PushMsgMeta)}
+    return {"devices": s.query(PushSub).count(), "pilot_devices": s.query(PilotSub).count(),
+            "messages": [mdict(m, tg.get(m.id, "arbitro")) for m in s.query(PushMsg).order_by(PushMsg.id.desc()).limit(30)]}
 
 
 @push_adm.post("")
@@ -91,12 +115,14 @@ def send(b: dict, request: Request, s: Session = Depends(db)):
     body = str(b.get("body") or "").strip()[:240]
     if not title or not body:
         raise HTTPException(400, "Escribe título y mensaje")
+    target = "piloto" if b.get("target") == "piloto" else "arbitro"
+    Model, url = (PilotSub, "/piloto/") if target == "piloto" else (PushSub, "/arbitro/")
     pem, _ = keys(s)
     vapid = Vapid02.from_pem(pem.encode())  # encabezados RFC 8292 (Apple, Google, Mozilla)
     sub = SUBJECT or f"https://{request.url.hostname}"
-    data = json.dumps({"title": title, "body": body, "url": "/arbitro/"})
+    data = json.dumps({"title": title, "body": body, "url": url})
     sent = failed = removed = 0
-    for x in s.query(PushSub).all():
+    for x in s.query(Model).all():
         try:
             webpush({"endpoint": x.endpoint, "keys": {"p256dh": x.p256dh, "auth": x.auth}}, data,
                     vapid_private_key=vapid, vapid_claims={"sub": sub}, ttl=86400, timeout=10)
@@ -110,5 +136,6 @@ def send(b: dict, request: Request, s: Session = Depends(db)):
         except Exception:  # red caída, etc.
             failed += 1
     m = PushMsg(title=title, body=body, sent=sent, failed=failed)
-    s.add(m); s.commit()
-    return {**mdict(m), "removed": removed}
+    s.add(m); s.flush()
+    s.add(PushMsgMeta(msg_id=m.id, target=target)); s.commit()
+    return {**mdict(m, target), "removed": removed}
