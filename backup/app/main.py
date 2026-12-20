@@ -1,0 +1,22 @@
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
+
+from .api import adm, public
+from .referee import ref
+from .models import Base, engine
+
+Base.metadata.create_all(engine)  # TODO: migrar a Alembic antes de producción
+app = FastAPI(title="Liga API")
+app.include_router(public)
+app.include_router(adm)
+app.include_router(ref)
+app.mount("/admin", StaticFiles(directory=Path(__file__).parent / "static" / "admin", html=True), name="admin")
+app.mount("/arbitro", StaticFiles(directory=Path(__file__).parent / "static" / "arbitro", html=True), name="arbitro")
+
+
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse("/admin/")

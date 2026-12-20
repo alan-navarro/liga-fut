@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from .models import Card, Foul, Goal, Participant, Player
 
 PERIOD = 20 * 60  # un solo tiempo de 20 min; después cuenta tiempo extra
+AUTO_CLOSE = 50 * 60  # si el árbitro no termina el partido, el sistema lo cierra al minuto 50 de reloj
 
 
 def now():

@@ -1,0 +1,49 @@
+<!-- BOOT:START  Pantalla de arranque tipo consola (se muestra al abrir la app hasta que el servidor responde) -->
+<style>
+#boot{position:fixed;inset:0;z-index:9999;background:#151515;color:#e9e9e9;font:500 14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:calc(env(safe-area-inset-top) + 56px) 22px calc(env(safe-area-inset-bottom) + 28px);display:flex;flex-direction:column;transition:opacity .35s;overflow:hidden}
+#boot.out{opacity:0;pointer-events:none}
+#boot .bh{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:64px}
+#boot .bl{font:700 30px/1 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:-.02em;color:#f4f4f4;white-space:nowrap}
+#boot .bs{display:flex;align-items:center;gap:12px;letter-spacing:.14em;font-size:13px;color:#d9d9d9}
+#boot .sp{width:18px;height:18px;border:2px solid #555;border-top-color:#e9e9e9;border-radius:50%;animation:bsp 1s linear infinite}
+@keyframes bsp{to{transform:rotate(360deg)}}
+#boot .ln{display:flex;gap:12px;letter-spacing:.08em;text-transform:uppercase;margin:6px 0;opacity:0;transform:translateY(4px);transition:opacity .25s,transform .25s}
+#boot .ln.on{opacity:1;transform:none}#boot .ln b{font-weight:500;color:#8a8a8a}#boot .ln span{overflow-wrap:anywhere}
+#boot .bx{position:relative;margin:22px 0 22px;padding:20px 16px;border:1px dashed #5a5a5a;outline:1px dashed #3d3d3d;outline-offset:6px;opacity:0;transition:opacity .4s}
+#boot .bx.on{opacity:1}
+#boot .bx p{margin:0;font:900 clamp(22px,7.4vw,40px)/1.15 ui-monospace,Menlo,Consolas,monospace;text-transform:uppercase;letter-spacing:.06em;color:transparent;-webkit-text-stroke:1px #8f8f8f;text-align:center}
+#boot .bx p i{font-style:normal;color:#fff;-webkit-text-stroke:0}
+#boot .bf{margin-top:auto;color:#b7a5ff;letter-spacing:.14em;font-size:13px;text-transform:uppercase}
+#boot .bf.err{color:#ff8a80}#boot button{background:none;border:1px solid #b7a5ff;color:#b7a5ff;font:inherit;letter-spacing:.12em;padding:10px 16px;border-radius:8px;margin-top:12px}
+@media (prefers-reduced-motion:reduce){#boot .sp{animation:none}#boot .ln,#boot .bx{transition:none}}
+</style>
+<div id="boot" role="status" aria-live="polite">
+ <div class="bh"><div class="bl">Fulbolify 🤌🏽</div><div class="bs"><div class="sp"></div>APPLICATION LOADING</div></div>
+ <div id="bootL"></div>
+ <div class="bf" id="bootF">Powered by Gdl Data →</div>
+</div>
+<script>
+(function(){
+ var B=document.getElementById('boot'),L=document.getElementById('bootL'),F=document.getElementById('bootF');
+ var STEPS=['Incoming HTTP request detected ...','Service waking up ...','BOX','Allocating compute resources ...','Preparing instance for initialization ...','Starting the instance ...'];
+ var OFFLINE_OK=window.BOOT_OFFLINE_OK===true, t0=Date.now(), i=0, ready=false, done=false, timer=null;
+ function ts(){var d=new Date(),p=function(n){return String(n).padStart(2,'0')};return p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())}
+ function step(){if(i>=STEPS.length)return false;var s=STEPS[i++];
+  if(s==='BOX'){var b=document.createElement('div');b.className='bx';b.innerHTML='<p>El juego que nos une, en una app <i>⚽</i></p>';L.appendChild(b);requestAnimationFrame(function(){b.className='bx on'});return true}
+  var d=document.createElement('div');d.className='ln';d.innerHTML='<b>'+ts()+'</b><span></span>';d.lastChild.textContent=s;L.appendChild(d);requestAnimationFrame(function(){d.className='ln on'});return true}
+ function finish(){if(done)return;done=true;clearTimeout(timer);
+  (function fast(){if(step())return setTimeout(fast,140);setTimeout(function(){B.className='out';setTimeout(function(){B.remove()},400)},Math.max(350,1500-(Date.now()-t0)))})()}
+ function pace(){if(ready)return;if(step())timer=setTimeout(pace,i===2?600:3000)}
+ pace();
+ var fails=0;
+ function ping(){if(ready)return;var ac=window.AbortController?new AbortController():null,to=setTimeout(function(){ac&&ac.abort()},8000);
+  fetch('/healthz?b='+Date.now(),{cache:'no-store',signal:ac&&ac.signal}).then(function(r){clearTimeout(to);
+   return r.text().then(function(t){var j=null;try{j=JSON.parse(t)}catch(e){}  /* la página de espera de Render no es JSON: seguimos esperando */
+   if(r.ok&&j&&j.ok===true){ready=true;finish()}else{fails=0;again()}},function(){again()})},function(){clearTimeout(to);fails++;
+   if(OFFLINE_OK&&(!navigator.onLine||fails>=2)){ready=true;var d=document.createElement('div');d.className='ln on';d.innerHTML='<b>'+ts()+'</b><span>Sin conexión: modo offline ...</span>';L.appendChild(d);finish();return}
+   again()})}
+ function again(){if(Date.now()-t0>150000){F.className='bf err';F.innerHTML='No se pudo conectar con el servidor.<br><button type="button">Reintentar</button>';F.querySelector('button').onclick=function(){location.reload()};return}setTimeout(ping,1500)}
+ ping();
+})();
+</script>
+<!-- BOOT:END -->

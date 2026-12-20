@@ -42,9 +42,61 @@ body.t0,body.t1{background:color-mix(in srgb,var(--sc) 11%,var(--bg))}
 .dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--sc)}.ev .dot{margin-right:2px}
 .btn.all{border-color:var(--sc);color:var(--sc)}
 #net{display:none;background:#3a2a00;color:#ffd23c;border:1px solid #ffd23c;border-radius:10px;padding:8px 12px;margin:8px 0;font-weight:700;font-size:13px;text-align:center}
+.pushb{background:var(--sf);border:1px solid var(--ac);border-radius:12px;padding:10px 12px;margin:8px 0;font-size:15px}.pushb .row{margin:8px 0 0}.lnk{background:none;border:0;color:var(--ac);text-decoration:underline;font:inherit;padding:0 4px}
 #toast{position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));background:var(--ac);color:var(--on);padding:12px;border-radius:12px;text-align:center;font-weight:600;display:none;z-index:30;max-width:536px;margin:0 auto}
 h2{margin:10px 0}.mu{color:var(--mu)}
 </style></head><body>
+<script>window.BOOT_OFFLINE_OK=true</script>
+<!-- BOOT:START  Pantalla de arranque tipo consola (se muestra al abrir la app hasta que el servidor responde) -->
+<style>
+#boot{position:fixed;inset:0;z-index:9999;background:#151515;color:#e9e9e9;font:500 14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:calc(env(safe-area-inset-top) + 56px) 22px calc(env(safe-area-inset-bottom) + 28px);display:flex;flex-direction:column;transition:opacity .35s;overflow:hidden}
+#boot.out{opacity:0;pointer-events:none}
+#boot .bh{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:64px}
+#boot .bl{font:700 30px/1 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:-.02em;color:#f4f4f4;white-space:nowrap}
+#boot .bs{display:flex;align-items:center;gap:12px;letter-spacing:.14em;font-size:13px;color:#d9d9d9}
+#boot .sp{width:18px;height:18px;border:2px solid #555;border-top-color:#e9e9e9;border-radius:50%;animation:bsp 1s linear infinite}
+@keyframes bsp{to{transform:rotate(360deg)}}
+#boot .ln{display:flex;gap:12px;letter-spacing:.08em;text-transform:uppercase;margin:6px 0;opacity:0;transform:translateY(4px);transition:opacity .25s,transform .25s}
+#boot .ln.on{opacity:1;transform:none}#boot .ln b{font-weight:500;color:#8a8a8a}#boot .ln span{overflow-wrap:anywhere}
+#boot .bx{position:relative;margin:22px 0 22px;padding:20px 16px;border:1px dashed #5a5a5a;outline:1px dashed #3d3d3d;outline-offset:6px;opacity:0;transition:opacity .4s}
+#boot .bx.on{opacity:1}
+#boot .bx p{margin:0;font:900 clamp(22px,7.4vw,40px)/1.15 ui-monospace,Menlo,Consolas,monospace;text-transform:uppercase;letter-spacing:.06em;color:transparent;-webkit-text-stroke:1px #8f8f8f;text-align:center}
+#boot .bx p i{font-style:normal;color:#fff;-webkit-text-stroke:0}
+#boot .bf{margin-top:auto;color:#b7a5ff;letter-spacing:.14em;font-size:13px;text-transform:uppercase}
+#boot .bf.err{color:#ff8a80}#boot button{background:none;border:1px solid #b7a5ff;color:#b7a5ff;font:inherit;letter-spacing:.12em;padding:10px 16px;border-radius:8px;margin-top:12px}
+@media (prefers-reduced-motion:reduce){#boot .sp{animation:none}#boot .ln,#boot .bx{transition:none}}
+</style>
+<div id="boot" role="status" aria-live="polite">
+ <div class="bh"><div class="bl">Fulbolify 🤌🏽</div><div class="bs"><div class="sp"></div>APPLICATION LOADING</div></div>
+ <div id="bootL"></div>
+ <div class="bf" id="bootF">Powered by Gdl Data →</div>
+</div>
+<script>
+(function(){
+ var B=document.getElementById('boot'),L=document.getElementById('bootL'),F=document.getElementById('bootF');
+ var STEPS=['Incoming HTTP request detected ...','Service waking up ...','BOX','Allocating compute resources ...','Preparing instance for initialization ...','Starting the instance ...'];
+ var OFFLINE_OK=window.BOOT_OFFLINE_OK===true, t0=Date.now(), i=0, ready=false, done=false, timer=null;
+ function ts(){var d=new Date(),p=function(n){return String(n).padStart(2,'0')};return p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())}
+ function step(){if(i>=STEPS.length)return false;var s=STEPS[i++];
+  if(s==='BOX'){var b=document.createElement('div');b.className='bx';b.innerHTML='<p>El juego que nos une, en una app <i>⚽</i></p>';L.appendChild(b);requestAnimationFrame(function(){b.className='bx on'});return true}
+  var d=document.createElement('div');d.className='ln';d.innerHTML='<b>'+ts()+'</b><span></span>';d.lastChild.textContent=s;L.appendChild(d);requestAnimationFrame(function(){d.className='ln on'});return true}
+ function finish(){if(done)return;done=true;clearTimeout(timer);
+  (function fast(){if(step())return setTimeout(fast,140);setTimeout(function(){B.className='out';setTimeout(function(){B.remove()},400)},Math.max(350,1500-(Date.now()-t0)))})()}
+ function pace(){if(ready)return;if(step())timer=setTimeout(pace,i===2?600:3000)}
+ pace();
+ var fails=0;
+ function ping(){if(ready)return;var ac=window.AbortController?new AbortController():null,to=setTimeout(function(){ac&&ac.abort()},8000);
+  fetch('/healthz?b='+Date.now(),{cache:'no-store',signal:ac&&ac.signal}).then(function(r){clearTimeout(to);
+   return r.text().then(function(t){var j=null;try{j=JSON.parse(t)}catch(e){}  /* la página de espera de Render no es JSON: seguimos esperando */
+   if(r.ok&&j&&j.ok===true){ready=true;finish()}else{fails=0;again()}},function(){again()})},function(){clearTimeout(to);fails++;
+   if(OFFLINE_OK&&(!navigator.onLine||fails>=2)){ready=true;var d=document.createElement('div');d.className='ln on';d.innerHTML='<b>'+ts()+'</b><span>Sin conexión: modo offline ...</span>';L.appendChild(d);finish();return}
+   again()})}
+ function again(){if(Date.now()-t0>150000){F.className='bf err';F.innerHTML='No se pudo conectar con el servidor.<br><button type="button">Reintentar</button>';F.querySelector('button').onclick=function(){location.reload()};return}setTimeout(ping,1500)}
+ ping();
+})();
+</script>
+<!-- BOOT:END -->
+
 <div id="app"></div><div id="toast"></div>
 <script>
 /* Si el navegador bloquea localStorage (modo privado, navegador integrado) la app sigue funcionando; solo no recuerda la sesión */
@@ -104,8 +156,29 @@ const act=(p,m,b)=>async()=>{seq++;
  try{if(Q.length||OFFLINE&&QOK.test(p)){enqueue(p,m,b);return}
   setState(await api(p,m,(/^\/(goals|cards|fouls)$/.test(p)&&m==='POST')?{...b,cid:uid()}:b))}
  catch(e){if(e.off&&QOK.test(p)){try{enqueue(p,m,b)}catch(x){say(x.message,1)}}else say(e.message,1)}};
+/* ---- Avisos push del administrador ---- */
+const IOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+const STANDALONE=(()=>{try{return matchMedia('(display-mode: standalone)').matches||navigator.standalone===true}catch(e){return false}})();
+const PUSH_OK='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+let PUSH_ON=false,PUSH_HIDE=LS.get('push_hide')==='1';
+const b64u=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');s+='='.repeat((4-s.length%4)%4);return Uint8Array.from(atob(s),c=>c.charCodeAt(0))};
+async function pushSync(){ // si ya dio permiso, re-registra el teléfono en el servidor (por si cambió)
+ if(!PUSH_OK||Notification.permission!=='granted'||!tok)return;
+ try{const reg=await navigator.serviceWorker.ready;const sub=await reg.pushManager.getSubscription();
+  if(sub){await api('/push/subscribe','POST',sub.toJSON());PUSH_ON=true;render()}}catch(e){}}
+async function pushEnable(){
+ try{const perm=await Notification.requestPermission();if(perm!=='granted'){say('Los avisos quedaron desactivados. Puedes activarlos en los ajustes del teléfono.',1);render();return}
+  const reg=await navigator.serviceWorker.ready;const k=await (await fetch('/api/push/key')).json();
+  const sub=(await reg.pushManager.getSubscription())||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(k.key)});
+  await api('/push/subscribe','POST',sub.toJSON());PUSH_ON=true;say('Avisos activados');render()}
+ catch(e){say('No se pudieron activar los avisos'+(e&&e.message?': '+e.message:''),1)}}
+function pushBanner(){
+ if(PUSH_ON||PUSH_HIDE)return'';
+ if(!PUSH_OK)return IOS&&!STANDALONE?'<div class="pushb">🔔 Para recibir avisos del administrador, agrega esta app a tu pantalla de inicio (Compartir → Agregar a pantalla de inicio). <button class="lnk" id="push-x">Ocultar</button></div>':'';
+ if(Notification.permission==='denied')return'';
+ return '<div class="pushb">🔔 Recibe avisos del administrador en este teléfono.<div class="row"><button class="btn sm" id="push-on">Activar avisos</button><button class="btn ghost sm" id="push-x">Ahora no</button></div></div>'}
 function setState(j){S=j;base=j.clock.elapsed;t0=performance.now();LS.set('rs',JSON.stringify({S:j,at:Date.now()}));render()}
-async function load(){try{setState(await api('/match'))}catch(e){if(!e.off)say(e.message,1)}}
+async function load(){try{setState(await api('/match'));pushSync()}catch(e){if(!e.off)say(e.message,1)}}
 
 const mmss=s=>{s=Math.floor(s);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
 const cur=()=>base+(S.clock.running?(performance.now()-t0)/1000:0);
@@ -135,11 +208,11 @@ function render(){
  const t=T[side];
  $('#app').innerHTML=`<header><div class="wrap"><div class="vs"><span class="r tn t0">${esc(T[0].name)}</span><span class="sc">${S.score[0]} - ${S.score[1]}</span><span class="tn t1">${esc(T[1].name)}</span></div>
   <div class="hc"><div>${live?(c.running?'<button class="hb" id="b-pause" aria-label="Pausar">⏸</button>':'<button class="hb fill" id="b-resume" aria-label="Reanudar">▶</button>'):''}</div><div class="clk ${live&&!c.running?"pz":""} ${cur()>c.period?'x':''}" id="clk">${clockHtml()}</div><div>${live?'<button class="hb red" id="b-fin" aria-label="Terminar partido">⏹</button>':''}</div></div>
-  <div class="st">${ST[S.status]} · J${S.round} · Partido #${S.id}${live&&!c.running?' · PAUSA':''}</div></div></header>
- <main class="wrap"><div id="net" class="netbar"></div>
+  <div class="st">${ST[S.status]} · J${S.round} · Partido #${S.id}${live&&!c.running?' · PAUSA':''}${live&&S.auto_limit?` · cierre auto. ${S.auto_limit/60}′`:''}</div></div></header>
+ <main class="wrap"><div id="net" class="netbar"></div>${pushBanner()}
   ${S.status==='scheduled'?`<div class="row"><button class="btn" id="b-start">▶ Iniciar partido</button></div><p class="mu">Antes de iniciar, marca quién juega: toca el nombre o usa «Marcar todos».</p>`:''}
   ${live?`<div class="row" style="margin:6px 0"><button class="btn ${ownMode?'red':'ghost'} sm" id="b-own">${ownMode?'Autogol: toca el ⚽ del jugador':'Autogol: apagado (tócalo para activar)'}</button></div>`:''}
-  ${fin?'<div class="banner">Partido finalizado.<div class="row"><button class="btn red" id="b-reopen">↩ Reabrir partido</button></div><div class="mu" style="font-weight:400;font-size:14px">Úsalo si lo cerraste por error. Seguirá pausado donde quedó el reloj.</div></div>':''}
+  ${fin?'<div class="banner">Partido finalizado.'+(S.auto_closed?'<div class="mu" style="font-weight:400;font-size:14px">Se cerró automáticamente al minuto 50 porque no se terminó a mano.</div>':'')+'<div class="row"><button class="btn red" id="b-reopen">↩ Reabrir partido</button></div><div class="mu" style="font-weight:400;font-size:14px">Úsalo si lo cerraste por error. Seguirá pausado donde quedó el reloj.</div></div>':''}
   ${S.status==='postponed'?'<div class="banner">Partido pospuesto. Pide al admin que lo reprograme.</div>':''}
   <div class="seg">${T.map((x,i)=>`<button class="t${i} ${i===side?'on':''}" data-side="${i}">${esc(x.name)}</button>`).join('')}</div>
   <div class="panel tp t${side}" style="padding:0;overflow:hidden"><div class="tbar"><span>Capturando: ${esc(t.name)}</span><small>${side?'VISITANTE':'LOCAL'}</small></div><div style="padding:4px 12px">${t.players.map(p=>{const on=S.participants.includes(p.id),g=cnt(p.id,'goal',e=>!e.own),og=cnt(p.id,'goal',e=>e.own),y=cnt(p.id,'card',e=>e.type==='yellow'),r=cnt(p.id,'card',e=>e.type==='red'),f=cnt(p.id,'foul',()=>true);
@@ -157,6 +230,8 @@ function render(){
  const bro=$('#b-reopen');if(bro)bro.onclick=()=>{if(confirm('¿Reabrir el partido para seguir capturando?'))act('/clock/reopen','POST')()};
  $('#b-out').onclick=()=>{if(Q.length&&!confirm('Hay '+Q.length+' acciones sin enviar. Si sales, se pierden. ¿Salir?'))return;Q=[];saveQ();logout()};
  updateNet();
+ const po=$('#push-on');if(po)po.onclick=pushEnable;
+ const px=$('#push-x');if(px)px.onclick=()=>{PUSH_HIDE=true;LS.set('push_hide','1');render()};
  on('[data-side]',b=>{side=+b.dataset.side;render()});
  on('[data-ck]',b=>toggle(+b.dataset.ck));
  on('[data-pl]',b=>toggle(+b.dataset.pl));

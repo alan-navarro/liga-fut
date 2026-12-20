@@ -330,6 +330,9 @@ def edit_match(mid: int, b: MatchIn, s: Session = Depends(db)):
     for k, v in b.model_dump(exclude={"status"}).items():
         setattr(m, k, v)
     if b.status:
+        if b.status == "live" and m.status == "finished":  # el admin lo reabre: ya no se cierra solo
+            from .autoclose import flag
+            f = flag(s, m); f.no_auto, f.auto_closed = True, False
         m.status = b.status
     if m.status == "finished":
         m.pin = None

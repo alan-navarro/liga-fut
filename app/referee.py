@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 from . import ops, stats
 from .api import SECRET, db, free_pin
 from .models import Card, Foul, Goal, Match, Participant, Player, Team
-from .ops import PERIOD, clock_dict, elapsed, now, stop
+from .autoclose import flag
+from .ops import AUTO_CLOSE, PERIOD, clock_dict, elapsed, now, stop
 
 ref = APIRouter(prefix="/api/ref")
 MAX_FAILS, LOCK_SECS = 5, 300
@@ -83,7 +84,8 @@ def state(s, m):
     ev.sort(key=lambda e: (e["minute"] or 0, {"goal": 0, "card": 1, "foul": 2}[e["kind"]], e["id"]))
     return dict(id=m.id, round=m.round, date=m.date.isoformat(), time=m.time.strftime("%H:%M"), venue=m.venue, status=m.status,
                 score=sc, teams=teams, participants=sorted(pids), events=ev,
-                clock=clock_dict(m))
+                clock=clock_dict(m), auto_closed=bool(m.flag and m.flag.auto_closed),
+                auto_limit=None if (m.flag and m.flag.no_auto) else AUTO_CLOSE)
 
 
 @ref.post("/login")
@@ -121,6 +123,7 @@ def clock(action: str, body: dict | None = Body(None), m: Match = Depends(ref_ma
             m.clock_started_at = at or now()
     elif action == "reopen":  # el árbitro cerró por error: vuelve a "en juego" en pausa, con el reloj donde quedó
         need(m, "finished"); m.status = "live"; m.clock_started_at = None; m.pin = free_pin(s, m.id)
+        f = flag(s, m); f.no_auto, f.auto_closed = True, False
     elif action == "finish":
         need(m, "live"); stop(m, at); m.status = "finished"; m.pin = None  # libera el PIN
     else:

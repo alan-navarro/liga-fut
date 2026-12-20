@@ -62,6 +62,7 @@ class Match(Base):
     goals: Mapped[list["Goal"]] = relationship(cascade="all, delete-orphan")
     cards: Mapped[list["Card"]] = relationship(cascade="all, delete-orphan")
     fouls: Mapped[list["Foul"]] = relationship(cascade="all, delete-orphan")
+    flag: Mapped["MatchFlag | None"] = relationship(cascade="all, delete-orphan")
 
 
 class Participant(Base):  # 1 fila = 1 PJ
@@ -141,3 +142,35 @@ class TeamColors(Base):  # colores del uniforme (tabla nueva): predominante y vi
     team_id: Mapped[int] = mapped_column(ForeignKey("team.id"), primary_key=True)
     primary: Mapped[str] = mapped_column(String(7))
     secondary: Mapped[str] = mapped_column(String(7))
+
+
+class AppSetting(Base):  # ajustes internos (p. ej. llaves VAPID de avisos push, generadas una sola vez)
+    __tablename__ = "app_setting"
+    key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    value: Mapped[str] = mapped_column(String(4000))
+
+
+class PushSub(Base):  # teléfono del árbitro suscrito a avisos push (no guarda datos personales)
+    __tablename__ = "push_sub"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    endpoint: Mapped[str] = mapped_column(String(1000), unique=True)
+    p256dh: Mapped[str] = mapped_column(String(200))
+    auth: Mapped[str] = mapped_column(String(100))
+    created: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.utcnow)
+
+
+class PushMsg(Base):  # historial de avisos enviados desde el admin
+    __tablename__ = "push_msg"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(60))
+    body: Mapped[str] = mapped_column(String(240))
+    created: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.utcnow)
+    sent: Mapped[int] = mapped_column(default=0)
+    failed: Mapped[int] = mapped_column(default=0)
+
+
+class MatchFlag(Base):  # marcas extra del partido (tabla nueva para no alterar "match")
+    __tablename__ = "match_flag"
+    match_id: Mapped[int] = mapped_column(ForeignKey("match.id"), primary_key=True)
+    auto_closed: Mapped[bool] = mapped_column(default=False)  # lo cerró el sistema al minuto 50
+    no_auto: Mapped[bool] = mapped_column(default=False)  # se reabrió a mano: ya no se cierra solo

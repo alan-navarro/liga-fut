@@ -1,0 +1,13 @@
+services:
+  db:
+    image: postgres:16
+    environment: {POSTGRES_USER: liga, POSTGRES_PASSWORD: liga, POSTGRES_DB: liga}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U liga"], interval: 3s, retries: 20}
+  api:
+    build: .
+    env_file: .env
+    environment: {DATABASE_URL: "postgresql+psycopg://liga:liga@db:5432/liga"}
+    ports: ["8000:8000"]
+    depends_on: {db: {condition: service_healthy}}
+volumes: {pgdata: {}}
