@@ -242,6 +242,13 @@ function setupView(){
  document.body.className='t'+side;
  const saved=DB.teams.filter(x=>x.name.toLowerCase()!==(d.t[1-side].name||'').trim().toLowerCase());
  return `${pushBox(false)}<h2>Nuevo partido</h2>
+ <div class="panel"><b>1. Configura el partido</b><div class="row" style="margin:0"><div style="flex:1"><label class="mu" for="pns">Tiempos</label><select class="in" id="pns">${[1,2,3,4].map(n=>`<option value="${n}" ${n===(d.periods||2)?'selected':''}>${n}</option>`).join('')}</select></div>
+ <div style="flex:1"><label class="mu" for="per">Minutos por tiempo</label><input class="in" id="per" type="number" inputmode="numeric" min="1" max="90" value="${d.period}"></div></div>
+ <div class="row" style="margin:10px 0 0"><div style="flex:1"><label class="mu" for="sho">Penales/shootouts si hay empate</label><select class="in" id="sho"><option value="0" ${d.shootout?'':'selected'}>No</option><option value="1" ${d.shootout?'selected':''}>Sí</option></select></div>
+ <div style="flex:1;${d.shootout?'':'opacity:.45'}"><label class="mu" for="pkn">Tiros por equipo</label><select class="in" id="pkn" ${d.shootout?'':'disabled'}>${[1,2,3,4,5,6,7,8,9,10].map(n=>`<option ${n===(d.pkN||5)?'selected':''}>${n}</option>`).join('')}</select></div></div>
+ ${d.shootout?'<p class="mu" style="font-size:14px;margin:4px 0 0">Si siguen empatados después de los tiros, sigue la muerte súbita.</p>':''}
+ <p class="mu" style="font-size:14px;margin:6px 0 0">Cada tiempo lo terminas tú. Si se te olvida, termina solo ${CFG.CIERRE_EXTRA_MIN} min después de cumplido.</p></div>
+ <p style="margin:14px 0 4px"><b>2. Captura los equipos</b></p>
  <div class="seg">${d.t.map((x,i)=>`<button class="t${i} ${i===side?'on':''}" data-side="${i}">${i?'Visitante':'Local'}: ${esc(x.name||'—')}</button>`).join('')}</div>
  <div class="panel tp t${side}" style="padding:0;overflow:hidden"><div class="tbar"><span>${side?'Equipo visitante':'Equipo local'}</span><small>${t.players.length} jugadores</small></div><div style="padding:8px 12px 12px">
   <label class="mu" for="tname">Nombre del equipo</label><input class="in" id="tname" maxlength="40" value="${esc(t.name)}" placeholder="Ej. Águilas FC" autocomplete="off">
@@ -251,12 +258,7 @@ function setupView(){
   <div class="row"><input class="in" id="pname" maxlength="40" placeholder="Nombre del jugador" autocomplete="off" enterkeyhint="done"><button class="btn sm" id="padd" style="flex:none">Agregar</button></div>
   ${t.players.map((p,i)=>`<div class="p"><span class="nm" style="display:flex;align-items:center">${i+1}. ${esc(p.name)}</span><button class="x" data-del="${p.id}" aria-label="Quitar">✕</button></div>`).join('')||'<p class="mu">Aún no hay jugadores. Escribe el nombre y toca Agregar (uno por uno).</p>'}
  </div></div>
- <div class="panel"><div class="row" style="margin:0"><div style="flex:1"><label class="mu" for="pns">Tiempos</label><select class="in" id="pns">${[1,2,3,4].map(n=>`<option value="${n}" ${n===(d.periods||2)?'selected':''}>${n}</option>`).join('')}</select></div>
- <div style="flex:1"><label class="mu" for="per">Minutos por tiempo</label><input class="in" id="per" type="number" inputmode="numeric" min="1" max="90" value="${d.period}"></div></div>
- <div class="row" style="margin:10px 0 0"><div style="flex:1"><label class="mu" for="sho">Penales si hay empate</label><select class="in" id="sho"><option value="0" ${d.shootout?'':'selected'}>No</option><option value="1" ${d.shootout?'selected':''}>Sí</option></select></div>
- <div style="flex:1;${d.shootout?'':'opacity:.45'}"><label class="mu" for="pkn">Tiros por equipo</label><select class="in" id="pkn" ${d.shootout?'':'disabled'}>${[1,2,3,4,5,6,7,8,9,10].map(n=>`<option ${n===(d.pkN||5)?'selected':''}>${n}</option>`).join('')}</select></div></div>
- ${d.shootout?'<p class="mu" style="font-size:14px;margin:4px 0 0">Si siguen empatados después de los tiros, sigue la muerte súbita.</p>':''}
- <p class="mu" style="font-size:14px;margin:6px 0 0">Cada tiempo lo terminas tú. Si se te olvida, termina solo ${CFG.CIERRE_EXTRA_MIN} min después de cumplido.</p></div>
+ 
  <div class="row"><button class="btn" id="ready">Listo: ir al partido ›</button></div>
  ${DB.draft.t.some(x=>x.name||x.players.length)?'<div class="row"><button class="btn ghost sm" id="clear">Limpiar formulario</button></div>':''}`}
 
@@ -264,23 +266,23 @@ function pensPanel(m){
  const T=m.t,P=pkS(m),K=pkState(m),s=m.pkSide??K.next,t=T[s],ps=(m.pens||[]);
  const pool=t.players.filter(p=>m.present.includes(p.id));const list=pool.length?pool:t.players;
  const tries=(pid)=>ps.filter(k=>k.pid===pid);
- return `<div class="panel" style="border:2px solid var(--ac)"><h2 style="margin:0 0 4px">Tanda de penales</h2>
+ return `<div class="panel" style="border:2px solid var(--ac)"><h2 style="margin:0 0 4px">Penales / shootouts</h2>
  <div class="sb" style="margin:6px 0 10px"><span class="t0" style="color:var(--sc)">${esc(T[0].name)}</span><b style="font-size:40px">${P[0]} - ${P[1]}</b><span class="t1" style="color:var(--sc)">${esc(T[1].name)}</span></div>
  <p style="text-align:center;margin:0 0 8px;font-weight:700">${K.win!==null?`🏆 Gana ${esc(T[K.win].name)}`:K.sudden?`Muerte súbita · tiro ${K.round}`:`Tiro ${Math.min(K.round,K.N)} de ${K.N}`}</p>
- ${K.win!==null?`<div class="banner" style="margin:0 0 8px">La tanda ya está decidida. Toca «Finalizar tanda y partido». Si hubo un error, borra el último tiro.</div>`:`<p class="mu" style="margin:0 0 6px;font-size:14px">${ps.length?'Le toca al equipo marcado; cambia solo después de cada tiro.':'Elige el equipo que tira primero.'} Toca ✅ si anotó o ❌ si falló.</p>`}
+ ${K.win!==null?`<div class="banner" style="margin:0 0 8px">La tanda ya está decidida. Toca «Finalizar shootouts y partido». Si hubo un error, borra el último tiro.</div>`:`<p class="mu" style="margin:0 0 6px;font-size:14px">${ps.length?'Le toca al equipo marcado; cambia solo después de cada tiro.':'Elige el equipo que tira primero.'} Toca ✅ si anotó o ❌ si falló.</p>`}
  <div class="seg">${T.map((x,i)=>`<button class="t${i} ${i===s?'on':''}" data-pks="${i}">${esc(x.name)} · ${K.t[i]} tiro${K.t[i]===1?'':'s'}</button>`).join('')}</div>
  <div class="panel tp t${s}" style="padding:4px 12px;margin:8px 0">${list.map(p=>{const k=tries(p.id),g=k.filter(x=>x.scored).length;
   return `<div class="p"><span class="nm" style="display:flex;flex-direction:column;justify-content:center">${esc(p.name)}${k.length?`<small>${k.map(x=>x.scored?'✅':'❌').join(' ')} · ${g}/${k.length}</small>`:''}</span>${K.win===null?`<button class="ab" style="width:54px" data-pk="1:${p.id}" aria-label="Anotó">✅</button><button class="ab" style="width:54px" data-pk="0:${p.id}" aria-label="Falló">❌</button>`:''}</div>`}).join('')||'<p class="mu">Sin jugadores.</p>'}</div>
  ${ps.length?`<h3 style="margin:8px 0 4px">Tiros</h3>${ps.map((k,i)=>`<div class="ev"><i class="dot t${k.side}"></i><span>${i+1}. ${k.scored?'✅':'❌'} ${esc(k.player)} <span class="mu">(${esc(T[k.side].name)})</span></span><button class="x" data-pkx="${k.id}" aria-label="Borrar tiro">✕</button></div>`).join('')}`:''}
- <div class="row"><button class="btn ${K.win===null?'ghost':''}" id="b-pkfin">Finalizar tanda y partido</button></div></div>`}
+ <div class="row"><button class="btn ${K.win===null?'ghost':''}" id="b-pkfin">Finalizar shootouts y partido</button></div></div>`}
 function matchView(m,nav,warn){
  document.body.className='t'+side;
  migrate(m);const T=m.t,br=brk(m),pp=pk(m),live=m.status==='live'&&!br&&!pp,fin=m.status==='finished',edit=!fin,run=!!m.startedAt,S=score(m),last=m.cur>=PN(m);
  const cnt=(pid,k,f)=>m.events.filter(e=>e.pid===pid&&e.kind===k&&f(e)).length;
  const t=T[side];
  $('#app').innerHTML=`<header><div class="wrap">${nav}<div class="vs" style="margin-top:6px"><span class="r tn t0">${esc(T[0].name)}</span><span class="sc">${S[0]} - ${S[1]}${(m.pens||[]).length?`<small style="display:block;font-size:14px;font-weight:700">${pkS(m)[0]}-${pkS(m)[1]} pen.</small>`:''}</span><span class="tn t1">${esc(T[1].name)}</span></div>
-  <div class="hc"><div>${live?(run?'<button class="hb" id="b-pause" aria-label="Pausar">⏸</button>':'<button class="hb fill" id="b-resume" aria-label="Reanudar">▶</button>'):''}</div><div class="clk ${live&&!run?'pz':''} ${live&&el(m)>m.period?'x':''}" ${live||m.status==='ready'?'id="clk"':''}>${pp?'PENALES':br?'DESCANSO':fin?'FINAL':clk(m)}</div><div>${live?`<button class="hb red" id="b-fin" aria-label="${last?'Terminar partido':'Terminar '+pname(m,m.cur)}">⏹</button>`:''}</div></div>
-  <div class="st">${pp?'Tanda de penales':m.status==='ready'?`Por iniciar · ${PN(m)} × ${m.period/60} min${m.shootout?` · ${m.pkN||5} penales si hay empate`:''}`:fin?'Finalizado':br?`Terminó el ${pname(m,m.cur).toLowerCase()} · sigue el ${pname(m,m.cur+1).toLowerCase()}`:`${pname(m,m.cur)} · ${run?'En juego':'Pausado'} · ${m.period/60} min${!m.noAuto?` · cierre auto. ${END(m)/60}′`:''}`}${live&&!run?' · PAUSA':''}</div></div></header>
+  <div class="hc"><div>${live?(run?'<button class="hb" id="b-pause" aria-label="Pausar">⏸</button>':'<button class="hb fill" id="b-resume" aria-label="Reanudar">▶</button>'):''}</div><div class="clk ${live&&!run?'pz':''} ${live&&el(m)>m.period?'x':''}" ${live||m.status==='ready'?'id="clk"':''}>${pp?'SHOOTOUT':br?'DESCANSO':fin?'FINAL':clk(m)}</div><div>${live?`<button class="hb red" id="b-fin" aria-label="${last?'Terminar partido':'Terminar '+pname(m,m.cur)}">⏹</button>`:''}</div></div>
+  <div class="st">${pp?'Penales/shootouts':m.status==='ready'?`Por iniciar · ${PN(m)} × ${m.period/60} min${m.shootout?` · penales/shootouts (${m.pkN||5}) si hay empate`:''}`:fin?'Finalizado':br?`Terminó el ${pname(m,m.cur).toLowerCase()} · sigue el ${pname(m,m.cur+1).toLowerCase()}`:`${pname(m,m.cur)} · ${run?'En juego':'Pausado'} · ${m.period/60} min${!m.noAuto?` · cierre auto. ${END(m)/60}′`:''}`}${live&&!run?' · PAUSA':''}</div></div></header>
  <main class="wrap">${warn}
   ${m.status==='ready'?`<div class="row"><button class="btn" id="b-start">▶ Iniciar ${PN(m)>1?'1er tiempo':'partido'}</button></div><p class="mu">Antes de iniciar, marca quién llegó: toca el nombre o usa «Marcar todos». Ya iniciado, solo se muestran los presentes.</p><div class="row"><button class="btn ghost sm" id="b-edit">‹ Editar equipos</button><button class="btn redg sm" id="b-cancel">Cancelar partido</button></div>`:''}
   ${br?`<div class="banner">${(m.autoEnded||[]).includes(m.cur)?`El ${pname(m,m.cur).toLowerCase()} terminó automáticamente (${CFG.CIERRE_EXTRA_MIN} min después de cumplido).<br>`:''}Descanso<div class="row"><button class="btn" id="b-next">▶ Iniciar ${pname(m,m.cur+1).toLowerCase()}</button></div><div class="row"><button class="btn redg sm" id="b-stop">Terminar el partido aquí</button></div></div>`:''}
@@ -315,10 +317,10 @@ function detailView(){
  const tally=(i,k,f)=>m.events.filter(e=>e.side===i&&e.kind===k&&f(e)).length;
  return `<div class="row"><button class="btn ghost sm" data-view="hist" style="flex:none">‹ Marcadores</button></div>
  <div class="panel"><div class="sb"><span class="t0" style="color:var(--sc)">${esc(T[0].name)}</span><b>${S[0]} - ${S[1]}</b><span class="t1" style="color:var(--sc)">${esc(T[1].name)}</span></div>
- ${(m.pens||[]).length?`<p style="text-align:center;margin:4px 0 0;font-weight:700">Penales ${pkS(m)[0]} - ${pkS(m)[1]}</p>`:''}
+ ${(m.pens||[]).length?`<p style="text-align:center;margin:4px 0 0;font-weight:700">Penales/shootouts ${pkS(m)[0]} - ${pkS(m)[1]}</p>`:''}
  <p class="mu" style="text-align:center;margin:6px 0 0">${fdt(m.began||m.created)} · ${{ready:'Por iniciar',live:'En juego',finished:'Final'}[m.status]} · ${PN(m)} × ${m.period/60} min · jugado ${playedTxt(m)}${m.auto?' · cerrado automáticamente':''}</p></div>
  <h3>Resumen</h3>${ev||'<p class="mu">Sin eventos.</p>'}
- ${(m.pens||[]).length?`<h3>Penales · ${pkS(m)[0]} - ${pkS(m)[1]}</h3><div class="panel">${m.pens.map((k,i)=>`<div class="ev"><i class="dot t${k.side}"></i><span>${i+1}. ${k.scored?'✅ Anotó':'❌ Falló'} ${esc(k.player)} <span class="mu">(${esc(T[k.side].name)})</span></span></div>`).join('')}</div>`:''}
+ ${(m.pens||[]).length?`<h3>Penales/shootouts · ${pkS(m)[0]} - ${pkS(m)[1]}</h3><div class="panel">${m.pens.map((k,i)=>`<div class="ev"><i class="dot t${k.side}"></i><span>${i+1}. ${k.scored?'✅ Anotó':'❌ Falló'} ${esc(k.player)} <span class="mu">(${esc(T[k.side].name)})</span></span></div>`).join('')}</div>`:''}
  <h3>Estadísticas</h3><div class="panel" style="padding:8px 12px"><div class="tl" style="grid-template-columns:1fr 130px 1fr;font-weight:700"><div class="l t0" style="color:var(--sc)">${esc(T[0].name)}</div><div></div><div class="t1" style="color:var(--sc)">${esc(T[1].name)}</div></div>${[['🟨 Amarillas','card',e=>e.type==='yellow'],['🟥 Rojas','card',e=>e.type==='red'],['✋ Faltas','foul',()=>true]].map(([l,k,f])=>`<div class="tl" style="grid-template-columns:1fr 130px 1fr"><div class="l"><b>${tally(0,k,f)}</b></div><div class="m" style="font-size:14px">${l}</div><div><b>${tally(1,k,f)}</b></div></div>`).join('')}</div>
  <h3>Asistencia</h3><div class="panel"><p><span class="dot t0"></span> <b>${esc(T[0].name)}</b> (${T[0].players.filter(p=>m.present.includes(p.id)).length}): ${pres(0)}</p><p><span class="dot t1"></span> <b>${esc(T[1].name)}</b> (${T[1].players.filter(p=>m.present.includes(p.id)).length}): ${pres(1)}</p></div>
  <div class="row"><button class="btn" id="share">Compartir resumen</button></div>
@@ -332,7 +334,7 @@ function teamsView(){
 function shareText(m){const S=score(m),T=m.t,nm=e=>T[e.side].name;
  const lines=[`⚽ ${T[0].name} ${S[0]} - ${S[1]} ${T[1].name}${pkTxt(m)}`,`${fdt(m.began||m.created)} · ${m.status==='finished'?'Final':'En juego'}`,''];
  m.events.filter(e=>e.kind!=='foul').sort((a,b)=>(a.p||1)-(b.p||1)||a.minute-b.minute).forEach(e=>lines.push(`${evt(m,e)} ${e.kind==='goal'?(e.own?'⚽ Autogol de':'⚽'):e.type==='yellow'?'🟨':'🟥'} ${e.player} (${nm(e)})`));
- if((m.pens||[]).length){const P=pkS(m);lines.push('',`Penales: ${T[0].name} ${P[0]} - ${P[1]} ${T[1].name}`);m.pens.forEach((k,i)=>lines.push(`${i+1}. ${k.scored?'✅':'❌'} ${k.player} (${T[k.side].name})`))}
+ if((m.pens||[]).length){const P=pkS(m);lines.push('',`Penales/shootouts: ${T[0].name} ${P[0]} - ${P[1]} ${T[1].name}`);m.pens.forEach((k,i)=>lines.push(`${i+1}. ${k.scored?'✅':'❌'} ${k.player} (${T[k.side].name})`))}
  return lines.join('\n')}
 function addPlayer(list,name){name=name.trim().replace(/\s+/g,' ');if(!name){say('Escribe el nombre',1);return false}
  if(list.some(p=>p.name.toLowerCase()===name.toLowerCase())){say('Ese jugador ya está',1);return false}
@@ -379,7 +381,7 @@ function bind(){
   on('[data-pkx]',async e=>{if(await ask('¿Borrar este tiro?','Borrar',1))act(x=>{x.pens=x.pens.filter(k=>k.id!==e.dataset.pkx);x.pkSide=x.pens.length?pkState(x).next:x.pkSide})});
   b('#b-pkfin',async()=>{const P=pkS(m),T=m.t;
    const K=pkState(m);
-   const msg=!(m.pens||[]).length?'No se ha registrado ningún tiro. ¿Finalizar el partido como empate?':K.win!==null?`Gana ${T[K.win].name} ${Math.max(...P)}-${Math.min(...P)} en penales. ¿Finalizar la tanda y el partido?`:`La tanda aún no está decidida (${P[0]}-${P[1]}${K.sudden?', muerte súbita':''}). ¿Finalizar así de todos modos?`;
+   const msg=!(m.pens||[]).length?'No se ha registrado ningún tiro. ¿Finalizar el partido como empate?':K.win!==null?`Gana ${T[K.win].name} ${Math.max(...P)}-${Math.min(...P)} en penales/shootouts. ¿Finalizar la tanda y el partido?`:`La tanda aún no está decidida (${P[0]}-${P[1]}${K.sudden?', muerte súbita':''}). ¿Finalizar así de todos modos?`;
    if(await ask(msg,'Finalizar',1))act(A.pkFinish)});
   b('#b-stop',async()=>{if(await ask('¿Terminar el partido aquí, sin jugar los tiempos que faltan?','Terminar',1))act(A.stopHere)});
   b('#b-reopen',async()=>{if(await ask('¿Reabrir el partido para seguir capturando? Seguirá pausado donde quedó el reloj.','Reabrir'))act(A.reopen)});
