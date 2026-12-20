@@ -242,11 +242,11 @@ function setupView(){
  document.body.className='t'+side;
  const saved=DB.teams.filter(x=>x.name.toLowerCase()!==(d.t[1-side].name||'').trim().toLowerCase());
  return `${pushBox(false)}<h2>Nuevo partido</h2>
- <div class="panel"><b>1. Configura el partido</b><div class="row" style="margin:0"><div style="flex:1"><label class="mu" for="pns">Tiempos</label><select class="in" id="pns">${[1,2,3,4].map(n=>`<option value="${n}" ${n===(d.periods||2)?'selected':''}>${n}</option>`).join('')}</select></div>
+ <div class="panel"><b>1. Configura el partido</b><div class="row" style="margin:0;align-items:flex-end"><div style="flex:1"><label class="mu" for="pns">Tiempos</label><select class="in" id="pns">${[1,2,3,4].map(n=>`<option value="${n}" ${n===(d.periods||2)?'selected':''}>${n}</option>`).join('')}</select></div>
  <div style="flex:1"><label class="mu" for="per">Minutos por tiempo</label><input class="in" id="per" type="number" inputmode="numeric" min="1" max="90" value="${d.period}"></div></div>
- <div class="row" style="margin:10px 0 0"><div style="flex:1"><label class="mu" for="sho">Penales/shootouts si hay empate</label><select class="in" id="sho"><option value="0" ${d.shootout?'':'selected'}>No</option><option value="1" ${d.shootout?'selected':''}>Sí</option></select></div>
+ <div class="row" style="margin:10px 0 0;align-items:flex-end"><div style="flex:1"><label class="mu" for="sho">Penales/shootouts</label><select class="in" id="sho"><option value="0" ${d.shootout?'':'selected'}>No</option><option value="1" ${d.shootout?'selected':''}>Sí</option></select></div>
  <div style="flex:1;${d.shootout?'':'opacity:.45'}"><label class="mu" for="pkn">Tiros por equipo</label><select class="in" id="pkn" ${d.shootout?'':'disabled'}>${[1,2,3,4,5,6,7,8,9,10].map(n=>`<option ${n===(d.pkN||5)?'selected':''}>${n}</option>`).join('')}</select></div></div>
- ${d.shootout?'<p class="mu" style="font-size:14px;margin:4px 0 0">Si siguen empatados después de los tiros, sigue la muerte súbita.</p>':''}
+ <p class="mu" style="font-size:14px;margin:4px 0 0">${d.shootout?'Solo si el partido termina empatado. Si siguen empatados después de los tiros, sigue la muerte súbita.':'Elige «Sí» si un empate se define con penales/shootouts.'}</p>
  <p class="mu" style="font-size:14px;margin:6px 0 0">Cada tiempo lo terminas tú. Si se te olvida, termina solo ${CFG.CIERRE_EXTRA_MIN} min después de cumplido.</p></div>
  <p style="margin:14px 0 4px"><b>2. Captura los equipos</b></p>
  <div class="seg">${d.t.map((x,i)=>`<button class="t${i} ${i===side?'on':''}" data-side="${i}">${i?'Visitante':'Local'}: ${esc(x.name||'—')}</button>`).join('')}</div>
