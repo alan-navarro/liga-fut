@@ -127,6 +127,9 @@ const brk=m=>m.status==='live'&&m.phase==='break';
 const pk=m=>m.status==='live'&&m.phase==='pens';
 const pkS=m=>{const s=[0,0];(m.pens||[]).forEach(k=>{if(k.scored)s[k.side]++});return s};
 const pkTxt=m=>(m.pens||[]).length?` (${pkS(m)[0]}-${pkS(m)[1]} pen.)`:'';
+const MAX_PROG=3;
+const readyList=()=>DB.matches.filter(x=>x.status==='ready').sort((a,b)=>a.created-b.created);
+const liveOne=()=>DB.matches.find(x=>x.status==='live');
 const tied=m=>{const s=score(m);return s[0]===s[1]};
 /* Estado de la tanda: N tiros por equipo; si siguen empatados, muerte súbita (un tiro cada uno hasta que uno falle) */
 function pkState(m){const N=m.pkN||5,ps=m.pens||[],t=[0,0],g=[0,0];ps.forEach(k=>{t[k.side]++;if(k.scored)g[k.side]++});
@@ -241,8 +244,17 @@ function setupView(){
  const d=DB.draft,t=d.t[side];setColors(d.t);
  document.body.className='t'+side;
  const saved=DB.teams.filter(x=>x.name.toLowerCase()!==(d.t[1-side].name||'').trim().toLowerCase());
- return `${pushBox(false)}<h2>Nuevo partido</h2>
- <div class="panel"><b>1. Configura el partido</b><div class="row" style="margin:0;align-items:flex-end"><div style="flex:1"><label class="mu" for="pns">Tiempos</label><select class="in" id="pns">${[1,2,3,4].map(n=>`<option value="${n}" ${n===(d.periods||2)?'selected':''}>${n}</option>`).join('')}</select></div>
+ const rl=readyList(),lv=liveOne();
+ const prog=`${lv?`<div class="banner" style="text-align:left">⚽ Partido en juego: <b>${esc(lv.t[0].name)} vs ${esc(lv.t[1].name)}</b><div class="row"><button class="btn sm" data-goto="${lv.id}">Volver al partido</button></div></div>`:''}
+ <h2>Partidos programados <span class="mu" style="font-size:15px;font-weight:600">${rl.length}/${MAX_PROG}</span></h2>
+ ${rl.map(x=>`<div class="panel"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(x.t[0].name)} vs ${esc(x.t[1].name)}</b>${x.note?`<span class="mu" style="font-size:14px">${esc(x.note)}</span>`:''}</div>
+  <div class="mu" style="font-size:14px">${PN(x)} × ${x.period/60} min${x.shootout?` · penales/shootouts (${x.pkN||5})`:''} · ${x.t[0].players.length + x.t[1].players.length} jugadores</div>
+  <div class="row"><button class="btn sm" data-goto="${x.id}">${lv?'Abrir':'Abrir para jugar ›'}</button></div></div>`).join('')||'<p class="mu">No hay partidos programados. Puedes dejar listos hasta 3 con anticipación.</p>'}`;
+ if(rl.length>=MAX_PROG)return `${pushBox(false)}${prog}<p class="mu">Ya tienes ${MAX_PROG} partidos programados. Juega o cancela uno para agregar otro.</p>`;
+ return `${pushBox(false)}${prog}<h2>Nuevo partido</h2>
+ <div class="panel"><b>1. Configura el partido</b>
+ <label class="mu" for="note" style="display:block;margin-top:8px">Hora o nota (opcional)</label><input class="in" id="note" maxlength="40" placeholder="Ej. Sáb 10:00 · Cancha 2" value="${esc(d.note||'')}" autocomplete="off">
+ <div class="row" style="margin:0;align-items:flex-end"><div style="flex:1"><label class="mu" for="pns">Tiempos</label><select class="in" id="pns">${[1,2,3,4].map(n=>`<option value="${n}" ${n===(d.periods||2)?'selected':''}>${n}</option>`).join('')}</select></div>
  <div style="flex:1"><label class="mu" for="per">Minutos por tiempo</label><input class="in" id="per" type="number" inputmode="numeric" min="1" max="90" value="${d.period}"></div></div>
  <div class="row" style="margin:10px 0 0;align-items:flex-end"><div style="flex:1"><label class="mu" for="sho">Penales/shootouts</label><select class="in" id="sho"><option value="0" ${d.shootout?'':'selected'}>No</option><option value="1" ${d.shootout?'selected':''}>Sí</option></select></div>
  <div style="flex:1;${d.shootout?'':'opacity:.45'}"><label class="mu" for="pkn">Tiros por equipo</label><select class="in" id="pkn" ${d.shootout?'':'disabled'}>${[1,2,3,4,5,6,7,8,9,10].map(n=>`<option ${n===(d.pkN||5)?'selected':''}>${n}</option>`).join('')}</select></div></div>
@@ -259,7 +271,7 @@ function setupView(){
   ${t.players.map((p,i)=>`<div class="p"><span class="nm" style="display:flex;align-items:center">${i+1}. ${esc(p.name)}</span><button class="x" data-del="${p.id}" aria-label="Quitar">✕</button></div>`).join('')||'<p class="mu">Aún no hay jugadores. Escribe el nombre y toca Agregar (uno por uno).</p>'}
  </div></div>
  
- <div class="row"><button class="btn" id="ready">Listo: ir al partido ›</button></div>
+ <div class="row"><button class="btn" id="ready">Guardar en programados</button></div>
  ${DB.draft.t.some(x=>x.name||x.players.length)?'<div class="row"><button class="btn ghost sm" id="clear">Limpiar formulario</button></div>':''}`}
 
 function pensPanel(m){
@@ -284,7 +296,7 @@ function matchView(m,nav,warn){
   <div class="hc"><div>${live?(run?'<button class="hb" id="b-pause" aria-label="Pausar">⏸</button>':'<button class="hb fill" id="b-resume" aria-label="Reanudar">▶</button>'):''}</div><div class="clk ${live&&!run?'pz':''} ${live&&el(m)>m.period?'x':''}" ${live||m.status==='ready'?'id="clk"':''}>${pp?'SHOOTOUT':br?'DESCANSO':fin?'FINAL':clk(m)}</div><div>${live?`<button class="hb red" id="b-fin" aria-label="${last?'Terminar partido':'Terminar '+pname(m,m.cur)}">⏹</button>`:''}</div></div>
   <div class="st">${pp?'Penales/shootouts':m.status==='ready'?`Por iniciar · ${PN(m)} × ${m.period/60} min${m.shootout?` · penales/shootouts (${m.pkN||5}) si hay empate`:''}`:fin?'Finalizado':br?`Terminó el ${pname(m,m.cur).toLowerCase()} · sigue el ${pname(m,m.cur+1).toLowerCase()}`:`${pname(m,m.cur)} · ${run?'En juego':'Pausado'} · ${m.period/60} min${!m.noAuto?` · cierre auto. ${END(m)/60}′`:''}`}${live&&!run?' · PAUSA':''}</div></div></header>
  <main class="wrap">${warn}
-  ${m.status==='ready'?`<div class="row"><button class="btn" id="b-start">▶ Iniciar ${PN(m)>1?'1er tiempo':'partido'}</button></div><p class="mu">Antes de iniciar, marca quién llegó: toca el nombre o usa «Marcar todos». Ya iniciado, solo se muestran los presentes.</p><div class="row"><button class="btn ghost sm" id="b-edit">‹ Editar equipos</button><button class="btn redg sm" id="b-cancel">Cancelar partido</button></div>`:''}
+  ${m.status==='ready'?`<div class="row"><button class="btn" id="b-start">▶ Iniciar ${PN(m)>1?'1er tiempo':'partido'}</button></div><p class="mu">Antes de iniciar, marca quién llegó: toca el nombre o usa «Marcar todos». Ya iniciado, solo se muestran los presentes.</p><div class="row"><button class="btn ghost sm" id="b-back">‹ Programados</button><button class="btn ghost sm" id="b-edit">Editar</button><button class="btn redg sm" id="b-cancel">Cancelar</button></div>${m.note?`<p class="mu" style="margin:0">${esc(m.note)}</p>`:''}`:''}
   ${br?`<div class="banner">${(m.autoEnded||[]).includes(m.cur)?`El ${pname(m,m.cur).toLowerCase()} terminó automáticamente (${CFG.CIERRE_EXTRA_MIN} min después de cumplido).<br>`:''}Descanso<div class="row"><button class="btn" id="b-next">▶ Iniciar ${pname(m,m.cur+1).toLowerCase()}</button></div><div class="row"><button class="btn redg sm" id="b-stop">Terminar el partido aquí</button></div></div>`:''}
   ${pp?pensPanel(m):''}
   ${live?`<div class="row" style="margin:6px 0"><button class="btn ${ownMode?'red':'ghost'} sm" id="b-own">${ownMode?'Autogol: toca el ⚽ del jugador':'Autogol: apagado (tócalo para activar)'}</button></div>`:''}
@@ -342,13 +354,16 @@ function addPlayer(list,name){name=name.trim().replace(/\s+/g,' ');if(!name){say
 function bind(){
  const on=(sel,f)=>document.querySelectorAll(sel).forEach(b=>b.onclick=()=>f(b));
  on('[data-view]',b=>{view=b.dataset.view;render();scrollTo(0,0)});
+ on('[data-goto]',b=>{DB.cur=b.dataset.goto;view='match';save();render();scrollTo(0,0)});
  on('[data-push]',b=>{if(b.dataset.push==='on')pushEnable();else{PUSH_HIDE=true;LS.set('pl_push_hide','1');render()}});
  on('[data-side]',b=>{side=+b.dataset.side;render()});
  const m=M();
  if(view==='match'&&!m){ // formulario de equipos
+  if(!$('#tname'))return;  // con 3 programados no se muestra el formulario
   const d=DB.draft,t=d.t[side];
   const tn=$('#tname');tn.oninput=()=>{t.name=tn.value.slice(0,40);save();const sb=document.querySelectorAll('.seg button')[side];if(sb)sb.textContent=(side?'Visitante: ':'Local: ')+(t.name||'—')};
   const per=$('#per');per.oninput=()=>{d.period=Math.min(90,Math.max(1,parseInt(per.value)||20));save()};
+  const nt=$('#note');nt.oninput=()=>{d.note=nt.value.slice(0,40);save()};
   const sho=$('#sho');sho.onchange=()=>{d.shootout=sho.value==='1';save();render()};
   const pkn=$('#pkn');pkn.onchange=()=>{d.pkN=Math.min(10,Math.max(1,parseInt(pkn.value)||5));save()};
   const pns=$('#pns');pns.onchange=()=>{d.periods=Math.min(4,Math.max(1,parseInt(pns.value)||2));save()};
@@ -366,11 +381,12 @@ function bind(){
    if(empty.length&&!await ask(`${empty.join(' y ')} no tiene jugadores. Podrás agregarlos durante el partido. ¿Continuar?`,'Continuar'))return;
    const mt={id:uid(),created:Date.now(),period:d.period*60,periods:d.periods||2,shootout:!!d.shootout,pkN:d.pkN||5,pens:[],cur:1,phase:'play',played:[],status:'ready',acc:0,startedAt:null,present:[],events:[],
     t:d.t.map(x=>({name:x.name.trim(),color:x.color,players:x.players.map(p=>({...p}))}))};
-   mt.t.forEach(rememberTeam);DB.matches.push(mt);DB.cur=mt.id;DB.draft=null;side=0;save();render();scrollTo(0,0)};
+   mt.note=(d.note||'').trim();mt.t.forEach(rememberTeam);DB.matches.push(mt);DB.cur=null;DB.draft=null;side=0;save();render();scrollTo(0,0);say('Partido guardado en programados')};
   return}
  if(view==='match'&&m){
   const b=(id,f)=>{const e=$(id);if(e)e.onclick=f};
-  b('#b-start',()=>act(A.start));b('#b-pause',()=>act(A.pause));b('#b-resume',()=>act(A.resume));
+  b('#b-start',()=>{const lv=liveOne();if(lv&&lv.id!==m.id){say('Primero termina el partido en juego: '+lv.t[0].name+' vs '+lv.t[1].name,1);return}act(A.start)});
+  b('#b-back',()=>{DB.cur=null;save();render();scrollTo(0,0)});b('#b-pause',()=>act(A.pause));b('#b-resume',()=>act(A.resume));
   b('#b-fin',async()=>{const S=score(m),lastP=m.cur>=PN(m);
    if(lastP){if(await ask(`¿Terminar el partido con marcador ${S[0]} - ${S[1]}? Si fue por error, podrás reabrirlo.`,'Terminar',1))act(A.endP)}
    else if(await ask(`¿Terminar el ${pname(m,m.cur).toLowerCase()}? Marcador ${S[0]} - ${S[1]}.`,'Terminar '+ORD[m.cur-1]+' tiempo'))act(A.endP)});
@@ -385,9 +401,9 @@ function bind(){
    if(await ask(msg,'Finalizar',1))act(A.pkFinish)});
   b('#b-stop',async()=>{if(await ask('¿Terminar el partido aquí, sin jugar los tiempos que faltan?','Terminar',1))act(A.stopHere)});
   b('#b-reopen',async()=>{if(await ask('¿Reabrir el partido para seguir capturando? Seguirá pausado donde quedó el reloj.','Reabrir'))act(A.reopen)});
-  b('#b-new',()=>{DB.cur=null;DB.draft=newDraft();side=0;save();render();scrollTo(0,0)});
+  b('#b-new',()=>{DB.cur=null;if(!DB.draft)DB.draft=newDraft();side=0;save();render();scrollTo(0,0)});
   b('#b-sum',()=>{detail=m.id;view='detail';render();scrollTo(0,0)});
-  b('#b-edit',()=>{DB.draft={t:m.t.map(x=>({name:x.name,color:x.color,players:x.players.filter(p=>!p.guest)})),period:m.period/60,periods:PN(m),shootout:!!m.shootout,pkN:m.pkN||5};DB.matches=DB.matches.filter(x=>x.id!==m.id);DB.cur=null;save();render()});
+  b('#b-edit',async()=>{if(DB.draft&&DB.draft.t.some(x=>x.name||x.players.length)&&!await ask('Tienes un partido nuevo a medio capturar; se reemplazará por este. ¿Continuar?','Continuar'))return;DB.draft={note:m.note||'',t:m.t.map(x=>({name:x.name,color:x.color,players:x.players.filter(p=>!p.guest)})),period:m.period/60,periods:PN(m),shootout:!!m.shootout,pkN:m.pkN||5};DB.matches=DB.matches.filter(x=>x.id!==m.id);DB.cur=null;save();render()});
   b('#b-cancel',async()=>{if(await ask('¿Cancelar este partido? Se borra y no queda en Marcadores.','Cancelar partido',1)){DB.matches=DB.matches.filter(x=>x.id!==m.id);DB.cur=null;save();render()}});
   b('#b-own',()=>{ownMode=!ownMode;render()});
   b('#b-all',()=>act(x=>{x.t[side].players.filter(p=>!p.guest).forEach(p=>{if(!x.present.includes(p.id))x.present.push(p.id)})}));
